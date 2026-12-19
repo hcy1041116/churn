@@ -6,7 +6,7 @@
 |---|---|
 | **目標** | 預測客戶流失風險，並找出挽留資源應優先投入的客群 |
 | **資料** | [Kaggle Playground Series S6E3](https://www.kaggle.com/competitions/playground-series-s6e3) 電信客戶合成資料，共 594,194 筆，流失率 22.5% |
-| **方法** | EDA 與統計檢定、LightGBM 流失預測、KMeans 客群分群，並以 Streamlit App 與 Tableau 儀表板呈現 |
+| **方法** | EDA 與統計檢定、LightGBM 流失預測、KMeans 客群分群，並以 Streamlit App 與互動式儀表板呈現 |
 | **成果** | 5 折交叉驗證 AUC **0.916 ± 0.001**；各客群預測與實際流失率差距皆小於 0.1 個百分點；**高風險客群占客戶數 28.5%，卻貢獻 64.3% 的流失月營收** |
 
 ![Tableau 總覽儀表板](tableau/overview.png)
@@ -52,7 +52,8 @@
 
 ```
 train.csv ─► train_and_save.py ─┬─► 模型檔 ─► app.py ─► Streamlit 即時預測
-                                └─► oof_predictions.csv ─► export_for_tableau.py ─► Tableau 儀表板
+                                └─► oof_predictions.csv ─┬─► export_for_tableau.py ─► Tableau 儀表板、Power BI
+                                                         └─► export_for_dashboard.py ─► 互動式儀表板
 
 churn_features.py：訓練、匯出與 App 共用的特徵工程與編碼模組
 ```
@@ -63,11 +64,21 @@ churn_features.py：訓練、匯出與 App 共用的特徵工程與編碼模組
 | `churn_features.py` | 共用模組：特徵工程、one-hot 編碼、模型載入與評分 |
 | `train_and_save.py` | 交叉驗證、訓練最終 LightGBM 與 KMeans，輸出模型檔與 out-of-fold 預測 |
 | `app.py` | Streamlit App：輸入客戶資料，回傳流失機率、所屬客群與挽留建議 |
-| `export_for_tableau.py` | 輸出 Tableau 所需的客戶明細、特徵重要度與資料品質表 |
-| `tests/` | 測試：單筆與批次預測一致性、未知類別處理、Tableau 匯出邏輯 |
+| `export_for_tableau.py` | 輸出 Tableau 與 Power BI 所需的客戶明細、特徵重要度與資料品質表 |
+| `export_for_dashboard.py` | 輸出互動式儀表板的資料：9 個維度的彙總表、挽留名單、模型指標 |
+| `docs/powerbi.md` | 用 Power BI 重做儀表板的步驟：Power Query、DAX 量值、視覺效果、驗收數字 |
+| `tests/` | 測試：單筆與批次預測一致性、未知類別處理、Tableau 與儀表板匯出邏輯 |
 | `model_lgbm.joblib` / `kmeans.joblib` / `seg_scaler.joblib` | 模型檔：LightGBM、KMeans 與標準化器 |
 | `meta.json` / `feature_choices.json` | 模型設定：特徵順序、客群標籤、評估指標、類別欄位的可選值 |
 | `Dockerfile` / `railway.json` | 部署設定 |
+
+### 互動式儀表板
+
+分為總覽、流失因子、客群、風險與挽留、資料與模型 5 頁，上方有 6 個篩選（合約類型、付款方式、網路服務、使用月數、客群、風險等級）。點任一長條或表格列即可篩選整個儀表板，客戶數少於 30 人的組別會淡化並標示人數。每個數字都標記了資料來源，並由測試工具與來源資料逐一比對；在兩個篩選同時套用的情況下，數字也和 pandas 對客戶明細的重算一致。
+
+![儀表板總覽](docs/screenshots/dashboard_overview.png)
+
+資料由 `export_for_dashboard.py` 從客戶明細彙總成 9 個維度的彙總表（9,388 列），所有圖表和篩選都在瀏覽器端由這張表計算，不需要傳送 59 萬筆明細。用 Power BI 重做的步驟見 [docs/powerbi.md](docs/powerbi.md)。
 
 ### Tableau 儀表板
 
@@ -91,6 +102,9 @@ uv run streamlit run app.py
 
 # 匯出 Tableau 資料至 tableau/
 uv run export_for_tableau.py
+
+# 匯出互動式儀表板資料至 dashboard/
+uv run export_for_dashboard.py
 ```
 
 ---
