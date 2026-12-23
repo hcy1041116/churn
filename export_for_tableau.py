@@ -34,7 +34,7 @@ TENURE_BINS = [-1, 12, 24, 48, float("inf")]
 TENURE_LABELS = ["0-12 個月", "13-24 個月", "25-48 個月", "49 個月以上"]
 
 # 風險分級（預測流失機率，左閉右開）。全體客戶在高／中／低風險的實際流失率約 71%／34%／4%，分得開
-RISK_CUTS = [0, 0.2, 0.5, float("inf")]
+RISK_BINS = [0, 0.2, 0.5, float("inf")]
 RISK_LABELS = ["低風險（<20%）", "中風險（20–50%）", "高風險（≥50%）"]
 RISK_ORDER = {label: i for i, label in enumerate(reversed(RISK_LABELS), start=1)}  # 高 = 1
 # 挽留名單：還沒流失的客戶裡，每種合約各取機率最高的 100 位。全體的前幾百名都是同一種人
@@ -76,7 +76,7 @@ def build_dashboard(mart: pd.DataFrame) -> pd.DataFrame:
     decile = ((rank - 1) * 10 // len(mart) + 1).astype(int)
     retain = (mart.assign(機率=prob)[churn == 0].sort_values(["機率", "id"], ascending=[False, True])
                   .groupby("Contract").head(TOP_PER_CONTRACT).index)
-    risk = pd.cut(prob, RISK_CUTS, right=False, labels=RISK_LABELS).astype(str)
+    risk = pd.cut(prob, RISK_BINS, right=False, labels=RISK_LABELS).astype(str)
     return pd.DataFrame({
         # ---- 維度（文字）----
         # 客戶編號加 C 開頭：全是數字的話 Tableau 會當成數值拿去加總
@@ -108,7 +108,7 @@ def build_dashboard(mart: pd.DataFrame) -> pd.DataFrame:
     })
 
 
-def data_quality(mart: pd.DataFrame) -> pd.DataFrame:
+def build_data_quality(mart: pd.DataFrame) -> pd.DataFrame:
     n = len(mart)
     na = mart.isna().sum()
     dq = pd.DataFrame({
@@ -125,7 +125,7 @@ def data_quality(mart: pd.DataFrame) -> pd.DataFrame:
     return dq.astype({"缺值數": "Int64", "相異值個數": "Int64"})
 
 
-def feature_importance(art: dict) -> pd.DataFrame:
+def build_feature_importance(art: dict) -> pd.DataFrame:
     """LightGBM 的 gain 重要度，one-hot 欄加總回原本的欄，換算成占比。"""
     gain = art["model"].booster_.feature_importance(importance_type="gain")
     base = [source_column(f, art["levels"]) for f in art["meta"]["feature_order"]]
@@ -143,8 +143,8 @@ def main():
 
     outputs = {
         "churn_dashboard.csv": dash,
-        "feature_importance.csv": feature_importance(art).round(4),
-        "data_quality.csv": data_quality(mart).round(4),
+        "feature_importance.csv": build_feature_importance(art).round(4),
+        "data_quality.csv": build_data_quality(mart).round(4),
     }
 
     os.makedirs(OUT_DIR, exist_ok=True)

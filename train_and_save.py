@@ -24,20 +24,20 @@ from churn_features import (
     engineer,
 )
 
-RS = 42
+RANDOM_STATE = 42
 DATA_PATH = "train.csv"
 
 
 def make_model() -> lgb.LGBMClassifier:
     return lgb.LGBMClassifier(n_estimators=400, learning_rate=0.05, num_leaves=31,
-                              colsample_bytree=0.9, random_state=RS, verbose=-1)
+                              colsample_bytree=0.9, random_state=RANDOM_STATE, verbose=-1)
 
 
 def cross_validate(X: pd.DataFrame, y: pd.Series):
     """5 折分層交叉驗證：回傳每折的 AUC，以及每位客戶的 out-of-fold 流失機率。"""
     oof = np.zeros(len(X))
     fold_auc = []
-    folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=RS)
+    folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
     for train_idx, test_idx in folds.split(X, y):
         fold_model = make_model().fit(X.iloc[train_idx], y.iloc[train_idx])
         oof[test_idx] = fold_model.predict_proba(X.iloc[test_idx])[:, 1]
@@ -86,8 +86,8 @@ def main():
 
     # ---- 分群：標準化後 KMeans，再依各群輪廓取名 ----
     seg_scaler = StandardScaler().fit(data[SEG_COLS])
-    km = KMeans(n_clusters=4, n_init=10, random_state=RS).fit(seg_scaler.transform(data[SEG_COLS]))
-    profile = (data.assign(seg=km.labels_, churned=y)
+    kmeans = KMeans(n_clusters=4, n_init=10, random_state=RANDOM_STATE).fit(seg_scaler.transform(data[SEG_COLS]))
+    profile = (data.assign(seg=kmeans.labels_, churned=y)
                    .groupby("seg")
                    .agg(tenure=("tenure", "mean"),
                         charge=("MonthlyCharges", "mean"),
@@ -98,7 +98,7 @@ def main():
     # ---- 存檔 ----
     joblib.dump(model, "model_lgbm.joblib")
     joblib.dump(seg_scaler, "seg_scaler.joblib")
-    joblib.dump(km, "kmeans.joblib")
+    joblib.dump(kmeans, "kmeans.joblib")
     meta = {
         "input_cols": feat.columns.tolist(),   # 模型要讀的原始欄位（engineer 之後）
         "feature_order": X.columns.tolist(),   # 編碼後的欄位順序，預測時必須一樣
@@ -113,9 +113,9 @@ def main():
     with open("meta.json", "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
     # 類別欄的可選值：編碼時的固定類別清單，也是 Streamlit 下拉選單的選項
-    with open("feature_choices.json", "w", encoding="utf-8") as f:
+    with open("category_levels.json", "w", encoding="utf-8") as f:
         json.dump(levels, f, ensure_ascii=False, indent=2)
-    print(f"saved model / scaler / kmeans / meta / feature_choices / {OOF_PATH}")
+    print(f"saved model / scaler / kmeans / meta / category_levels / {OOF_PATH}")
 
 
 if __name__ == "__main__":

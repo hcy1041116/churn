@@ -21,7 +21,7 @@ def get_artifacts():
 
 art = get_artifacts()
 meta = art["meta"]
-CHOICES = art["levels"]
+LEVELS = art["levels"]
 
 
 # ---------------------------------------------------------------
@@ -61,6 +61,7 @@ st.title("📉 電信客戶流失預測")
 st.caption(
     f"LightGBM｜5 折交叉驗證 AUC {meta['cv_auc']} ± {meta['cv_std']}"
     "　·　資料：Kaggle Playground S6E3（合成資料）"
+    "　·　用途：模型展示與挽留方案試算。改動左邊任一欄，右邊的機率會跟著變；這是模型學到的關聯，不等於改變之後的因果效果"
 )
 
 left, right = st.columns([1, 1])
@@ -74,22 +75,22 @@ with left:
         TotalCharges = st.number_input("累計費用 TotalCharges", 0.0, 10000.0,
                                        float(tenure * MonthlyCharges))
         SeniorCitizen = 1 if st.selectbox("敬老客戶 SeniorCitizen", ["否", "是"]) == "是" else 0
-        gender = st.selectbox("性別 gender", CHOICES["gender"])
-        Partner = st.selectbox("有伴侶 Partner", CHOICES["Partner"])
-        Dependents = st.selectbox("有扶養 Dependents", CHOICES["Dependents"])
-        Contract = st.selectbox("合約 Contract", CHOICES["Contract"])
+        gender = st.selectbox("性別 gender", LEVELS["gender"])
+        Partner = st.selectbox("有伴侶 Partner", LEVELS["Partner"])
+        Dependents = st.selectbox("有扶養 Dependents", LEVELS["Dependents"])
+        Contract = st.selectbox("合約 Contract", LEVELS["Contract"])
     with c2:
-        PhoneService = st.selectbox("市話 PhoneService", CHOICES["PhoneService"])
-        MultipleLines = st.selectbox("多線 MultipleLines", CHOICES["MultipleLines"])
-        InternetService = st.selectbox("網路服務 InternetService", CHOICES["InternetService"])
-        OnlineSecurity = st.selectbox("線上安全 OnlineSecurity", CHOICES["OnlineSecurity"])
-        OnlineBackup = st.selectbox("線上備份 OnlineBackup", CHOICES["OnlineBackup"])
-        DeviceProtection = st.selectbox("裝置保護 DeviceProtection", CHOICES["DeviceProtection"])
-        TechSupport = st.selectbox("技術支援 TechSupport", CHOICES["TechSupport"])
-        StreamingTV = st.selectbox("串流電視 StreamingTV", CHOICES["StreamingTV"])
-        StreamingMovies = st.selectbox("串流電影 StreamingMovies", CHOICES["StreamingMovies"])
-        PaperlessBilling = st.selectbox("無紙帳單 PaperlessBilling", CHOICES["PaperlessBilling"])
-        PaymentMethod = st.selectbox("付款方式 PaymentMethod", CHOICES["PaymentMethod"])
+        PhoneService = st.selectbox("市話 PhoneService", LEVELS["PhoneService"])
+        MultipleLines = st.selectbox("多線 MultipleLines", LEVELS["MultipleLines"])
+        InternetService = st.selectbox("網路服務 InternetService", LEVELS["InternetService"])
+        OnlineSecurity = st.selectbox("線上安全 OnlineSecurity", LEVELS["OnlineSecurity"])
+        OnlineBackup = st.selectbox("線上備份 OnlineBackup", LEVELS["OnlineBackup"])
+        DeviceProtection = st.selectbox("裝置保護 DeviceProtection", LEVELS["DeviceProtection"])
+        TechSupport = st.selectbox("技術支援 TechSupport", LEVELS["TechSupport"])
+        StreamingTV = st.selectbox("串流電視 StreamingTV", LEVELS["StreamingTV"])
+        StreamingMovies = st.selectbox("串流電影 StreamingMovies", LEVELS["StreamingMovies"])
+        PaperlessBilling = st.selectbox("無紙帳單 PaperlessBilling", LEVELS["PaperlessBilling"])
+        PaymentMethod = st.selectbox("付款方式 PaymentMethod", LEVELS["PaymentMethod"])
 
 raw = {
     "SeniorCitizen": SeniorCitizen, "tenure": tenure, "MonthlyCharges": MonthlyCharges,

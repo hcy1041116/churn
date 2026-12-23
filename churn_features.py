@@ -24,8 +24,10 @@ def count_addons(d: pd.DataFrame) -> pd.Series:
 def engineer(d: pd.DataFrame) -> pd.DataFrame:
     """衍生特徵：平均每月花費、加值服務數。回傳新表，不改動傳進來的 d。"""
     d = d.copy()
+    # 防呆：這份 Kaggle 資料的 TotalCharges 已經是數字、沒有缺值，下面兩行不會改到任何值。
+    # 原始 IBM Telco 格式裡，剛加入（tenure = 0）的客戶 TotalCharges 是空白字串：
+    # 先轉成 NaN，再依「累計金額 ≈ 在網月數 × 月費」補，新客戶補出來是 0。
     d["TotalCharges"] = pd.to_numeric(d["TotalCharges"], errors="coerce")
-    # 累計金額 ≈ 在網月數 × 月費；缺值多半是剛加入的客戶（tenure = 0），照這個關係補會是 0
     d["TotalCharges"] = d["TotalCharges"].fillna(d["tenure"] * d["MonthlyCharges"])
     d["avg_monthly_spend"] = d["TotalCharges"] / d["tenure"].clip(lower=1)
     d["num_addons"] = count_addons(d)
@@ -65,7 +67,7 @@ def load_artifacts(folder: str = ".") -> dict:
     """讀回 train_and_save.py 存的模型、分群器和設定。"""
     with open(f"{folder}/meta.json", encoding="utf-8") as f:
         meta = json.load(f)
-    with open(f"{folder}/feature_choices.json", encoding="utf-8") as f:
+    with open(f"{folder}/category_levels.json", encoding="utf-8") as f:
         levels = json.load(f)
     return {
         "model": joblib.load(f"{folder}/model_lgbm.joblib"),

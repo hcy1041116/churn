@@ -31,6 +31,16 @@ def random_customers(n: int, seed: int = 0) -> pd.DataFrame:
     return pd.DataFrame(cols)
 
 
+def test_blank_total_charges_in_the_original_ibm_format_are_filled():
+    # 原始 IBM Telco 檔的 TotalCharges 是文字，新客戶是空白；engineer 要能直接吃這種格式
+    raw = pd.DataFrame({"tenure": [0, 3, 10], "MonthlyCharges": [20.0, 50.0, 30.0], "TotalCharges": [" ", "", "301.5"],
+                        **{c: ["No", "Yes", "No"] for c in ["OnlineSecurity", "OnlineBackup", "DeviceProtection",
+                                                            "TechSupport", "StreamingTV", "StreamingMovies"]}})
+    out = engineer(raw)
+    assert out["TotalCharges"].tolist() == [0.0, 150.0, 301.5]
+    assert out["avg_monthly_spend"].tolist() == [0.0, 50.0, 30.15]
+
+
 def test_one_customer_encodes_like_batch():
     batch = engineer(random_customers(300))
     X_batch = model_input(batch, ART)

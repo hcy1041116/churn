@@ -72,7 +72,7 @@ def test_source_column(feature, expected):
 
 
 def test_feature_importance_covers_every_input_column():
-    imp = ex.feature_importance(ART)
+    imp = ex.build_feature_importance(ART)
     assert len(imp) == len(ART["meta"]["input_cols"])
     assert imp["特徵"].notna().all()
     assert imp["重要度"].sum() == pytest.approx(1.0)

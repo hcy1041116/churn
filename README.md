@@ -21,10 +21,10 @@
 |---|---|---|---|
 | 付款方式 | 電子支票 48.9% | 信用卡自動扣款 6.9% | Cramér's V 0.48 |
 | 合約類型 | 月租 42.1% | 兩年約 1.0% | Cramér's V 0.47 |
-| 使用月數 | 0–12 個月 49.4% | 49 個月以上 5.3% | rank-biserial r 0.59 |
+| 使用月數 | 0–12 個月 49.4% | 49 個月以上 5.3% | rank-biserial r −0.59 |
 | 網路服務 | 光纖 41.5% | 無網路服務 1.4% | Cramér's V 0.43 |
 
-- 由於樣本數大，所有變數皆達顯著水準 p < 0.001，因此以效果量衡量各因子的影響程度。
+- 由於樣本數大，所有變數皆達顯著水準 p < 0.001，因此以效果量衡量各因子的影響程度。Cramér's V 介於 0 到 1；rank-biserial r 介於 −1 到 1，負值代表流失客戶的使用月數較短。
 - 以 gain 計算的 LightGBM 特徵重要度，前三名依序為付款方式 44%、合約類型 17%、使用月數 16%，與統計檢定結果一致。
 
 ### 客群分析
@@ -51,7 +51,7 @@
 ## 專案架構
 
 ```
-train.csv ─► train_and_save.py ─┬─► 模型檔 ─► app.py ─► Streamlit 即時預測
+train.csv ─► train_and_save.py ─┬─► 模型檔 ─► app.py ─► Streamlit 模型展示
                                 └─► oof_predictions.csv ─► export_for_tableau.py ─► Tableau 儀表板
 
 churn_features.py：訓練、匯出與 App 共用的特徵工程與編碼模組
@@ -62,11 +62,11 @@ churn_features.py：訓練、匯出與 App 共用的特徵工程與編碼模組
 | `churn_da_ds.ipynb` / `.html` | 分析筆記：EDA、統計檢定、資料洩漏檢查、模型比較、分群演算法比較 |
 | `churn_features.py` | 共用模組：特徵工程、one-hot 編碼、模型載入與評分 |
 | `train_and_save.py` | 交叉驗證、訓練最終 LightGBM 與 KMeans，輸出模型檔與 out-of-fold 預測 |
-| `app.py` | Streamlit App：輸入客戶資料，回傳流失機率、所屬客群與挽留建議 |
+| `app.py` | Streamlit App：模型展示與挽留方案試算，調整客戶資料即可看到流失機率、所屬客群與挽留建議如何變化 |
 | `export_for_tableau.py` | 輸出 Tableau 所需的客戶明細、特徵重要度與資料品質表 |
 | `tests/` | 測試：單筆與批次預測一致性、未知類別處理、Tableau 匯出邏輯 |
 | `model_lgbm.joblib` / `kmeans.joblib` / `seg_scaler.joblib` | 模型檔：LightGBM、KMeans 與標準化器 |
-| `meta.json` / `feature_choices.json` | 模型設定：特徵順序、客群標籤、評估指標、類別欄位的可選值 |
+| `meta.json` / `category_levels.json` | 模型設定：特徵順序、客群標籤、評估指標、類別欄位的可選值 |
 | `Dockerfile` / `railway.json` | 部署設定 |
 
 ### Tableau 儀表板
