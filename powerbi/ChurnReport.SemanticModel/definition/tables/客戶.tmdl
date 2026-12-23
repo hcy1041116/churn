@@ -25,11 +25,11 @@ table '客戶'
 		lineageTag: db9c855f-dc51-5cd4-a3d9-10ef7b9879c1
 
 	/// 高於整體橘色，低於整體藍色
-	measure '流失率 長條顏色' = VAR r = [流失率] RETURN IF ( NOT ISBLANK ( r ), IF ( r > [整體流失率], "#E66C37", "#118DFF" ) )
+	measure '流失率 長條顏色' = VAR r = [流失率] RETURN IF ( NOT ISBLANK ( r ), SWITCH ( TRUE (), ABS ( r - [整體流失率] ) < 0.000001, "#8A93A0", r > [整體流失率], "#E66C37", "#118DFF" ) )
 		lineageTag: 8ddcb202-f0bf-5641-ab5b-584c46cb8d16
 
 	/// 小字用深一點的同色系，對比 4.5:1 以上
-	measure '流失率 字色' = VAR r = [流失率] RETURN IF ( NOT ISBLANK ( r ), IF ( r > [整體流失率], "#B84A12", "#0F6CBD" ) )
+	measure '流失率 字色' = VAR r = [流失率] RETURN IF ( NOT ISBLANK ( r ), SWITCH ( TRUE (), ABS ( r - [整體流失率] ) < 0.000001, "#5F6875", r > [整體流失率], "#B84A12", "#0F6CBD" ) )
 		lineageTag: 9cb662e4-a9d9-5bc5-b46f-eb50f6a40fdc
 
 	/// 交叉驗證 out-of-fold 機率的平均
@@ -89,28 +89,28 @@ table '客戶'
 		formatString: 0.0%
 		lineageTag: 35ef0fc0-a8b6-587a-87cd-d1202f3bc583
 
-	/// 預測流失機率 × 月費，加總
-	measure '預期流失月營收' = SUMX ( '客戶', '客戶'[月費] * '客戶'[預測流失機率] )
+	/// 預測流失機率 × 月費，加總。用來排優先順序，不是未來會損失的金額
+	measure '風險加權月營收' = SUMX ( '客戶', '客戶'[月費] * '客戶'[預測流失機率] )
 		formatString: \$#,0
-		lineageTag: 4e829ed4-439b-5d49-920f-0543c2177618
+		lineageTag: b7796045-32ce-5bb8-8035-c395f9b6b779
 
 	/// 名單上單一客戶的金額，顯示到分
-	measure '預期流失月營收元' = [預期流失月營收]
+	measure '風險加權月費' = [風險加權月營收]
 		formatString: \$#,0.00
-		lineageTag: 364698c5-c74e-5a7b-bd73-1ad767c9aa35
+		lineageTag: 1520bea8-b6f2-57ba-861e-404e0a50b167
 
-	measure '預期流失月營收率' = DIVIDE ( [預期流失月營收], [月營收] )
+	measure '風險加權月營收率' = DIVIDE ( [風險加權月營收], [月營收] )
 		formatString: 0.0%
-		lineageTag: 717852dd-cfb5-5c38-8182-cf113a66221a
+		lineageTag: cf6e4ae4-5976-5050-89d6-8fc0e451fb3a
 
 	measure '因子 客戶占比' =
 			DIVIDE ( SWITCH ( SELECTEDVALUE ( '風險因子'[因子] ),
 			    "電子支票付款", CALCULATE ( [客戶數], '客戶'[付款方式] = "Electronic check" ),
 			    "月租合約", CALCULATE ( [客戶數], '客戶'[合約類型] = "Month-to-month" ),
-			    "沒有線上安全", CALCULATE ( [客戶數], '客戶'[線上安全] = "No" ),
+			    "有網路但沒有線上安全", CALCULATE ( [客戶數], '客戶'[線上安全] = "No" ),
 			    "光纖網路", CALCULATE ( [客戶數], '客戶'[網路服務] = "Fiber optic" ),
 			    "使用 12 個月以內", CALCULATE ( [客戶數], '客戶'[使用月數分組] = "0-12 個月" ),
-			    "沒有技術支援", CALCULATE ( [客戶數], '客戶'[技術支援] = "No" ) ),
+			    "有網路但沒有技術支援", CALCULATE ( [客戶數], '客戶'[技術支援] = "No" ) ),
 			[客戶數] )
 		formatString: 0.0%
 		lineageTag: 702c813c-b6c3-5aec-9770-92045cfa3e57
@@ -119,10 +119,10 @@ table '客戶'
 			SWITCH ( SELECTEDVALUE ( '風險因子'[因子] ),
 			    "電子支票付款", CALCULATE ( [流失率], '客戶'[付款方式] = "Electronic check" ),
 			    "月租合約", CALCULATE ( [流失率], '客戶'[合約類型] = "Month-to-month" ),
-			    "沒有線上安全", CALCULATE ( [流失率], '客戶'[線上安全] = "No" ),
+			    "有網路但沒有線上安全", CALCULATE ( [流失率], '客戶'[線上安全] = "No" ),
 			    "光纖網路", CALCULATE ( [流失率], '客戶'[網路服務] = "Fiber optic" ),
 			    "使用 12 個月以內", CALCULATE ( [流失率], '客戶'[使用月數分組] = "0-12 個月" ),
-			    "沒有技術支援", CALCULATE ( [流失率], '客戶'[技術支援] = "No" ) )
+			    "有網路但沒有技術支援", CALCULATE ( [流失率], '客戶'[技術支援] = "No" ) )
 		formatString: 0.0%
 		lineageTag: c304c285-b4ac-57ce-a790-a1d863027703
 
@@ -130,10 +130,10 @@ table '客戶'
 			SWITCH ( SELECTEDVALUE ( '風險因子'[因子] ),
 			    "電子支票付款", CALCULATE ( [流失率], '客戶'[付款方式] <> "Electronic check" ),
 			    "月租合約", CALCULATE ( [流失率], '客戶'[合約類型] <> "Month-to-month" ),
-			    "沒有線上安全", CALCULATE ( [流失率], '客戶'[線上安全] <> "No" ),
+			    "有網路但沒有線上安全", CALCULATE ( [流失率], '客戶'[線上安全] <> "No" ),
 			    "光纖網路", CALCULATE ( [流失率], '客戶'[網路服務] <> "Fiber optic" ),
 			    "使用 12 個月以內", CALCULATE ( [流失率], '客戶'[使用月數分組] <> "0-12 個月" ),
-			    "沒有技術支援", CALCULATE ( [流失率], '客戶'[技術支援] <> "No" ) )
+			    "有網路但沒有技術支援", CALCULATE ( [流失率], '客戶'[技術支援] <> "No" ) )
 		formatString: 0.0%
 		lineageTag: d3cc57e6-31e1-575a-92c3-c009abf25e4a
 

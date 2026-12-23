@@ -128,12 +128,12 @@
                       "Entity": "客戶"
                     }
                   },
-                  "Property": "預期流失月營收元"
+                  "Property": "風險加權月費"
                 }
               },
-              "queryRef": "客戶.預期流失月營收元",
-              "nativeQueryRef": "預期流失月營收元",
-              "displayName": "預期損失／月"
+              "queryRef": "客戶.風險加權月費",
+              "nativeQueryRef": "風險加權月費",
+              "displayName": "風險加權月費"
             }
           ]
         }
@@ -148,7 +148,7 @@
                     "Entity": "客戶"
                   }
                 },
-                "Property": "預期流失月營收元"
+                "Property": "風險加權月費"
               }
             },
             "direction": "Descending"
@@ -227,7 +227,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'優先聯絡名單'"
+                  "Value": "'各合約機率最高的客戶'"
                 }
               }
             }
@@ -247,7 +247,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'每種合約取預測流失機率最高的 100 位，共 300 位；依預期損失排序'"
+                  "Value": "'每種合約取預測流失機率最高的 100 位，共 300 位；依風險加權月費排序'"
                 }
               }
             }
@@ -293,7 +293,7 @@
             "altText": {
               "expr": {
                 "Literal": {
-                  "Value": "'優先聯絡名單'"
+                  "Value": "'各合約機率最高的客戶'"
                 }
               }
             }

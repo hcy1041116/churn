@@ -42,12 +42,12 @@
                       "Entity": "客戶"
                     }
                   },
-                  "Property": "預期流失月營收"
+                  "Property": "風險加權月營收"
                 }
               },
-              "queryRef": "客戶.預期流失月營收",
-              "nativeQueryRef": "預期流失月營收",
-              "displayName": "預期流失月營收"
+              "queryRef": "客戶.風險加權月營收",
+              "nativeQueryRef": "風險加權月營收",
+              "displayName": "風險加權月營收"
             }
           ]
         }
@@ -62,7 +62,7 @@
                     "Entity": "客戶"
                   }
                 },
-                "Property": "預期流失月營收"
+                "Property": "風險加權月營收"
               }
             },
             "direction": "Descending"
@@ -116,6 +116,19 @@
             }
           }
         }
+      ],
+      "categoryAxis": [
+        {
+          "properties": {
+            "maxMarginFactor": {
+              "expr": {
+                "Literal": {
+                  "Value": "45L"
+                }
+              }
+            }
+          }
+        }
       ]
     },
     "visualContainerObjects": {
@@ -132,7 +145,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'預期流失月營收'"
+                  "Value": "'風險加權月營收'"
                 }
               }
             }
@@ -165,7 +178,7 @@
             "altText": {
               "expr": {
                 "Literal": {
-                  "Value": "'預期流失月營收'"
+                  "Value": "'風險加權月營收'"
                 }
               }
             }

@@ -109,8 +109,8 @@ def checks() -> list[tuple[str, str, float]]:
     for v, g in d.groupby("score"):
         group(f"風險因子 {v} 個", g, f"'客戶'[風險因子數] = \"{v} 個\"")
     for name, hit in {"電子支票付款": d["PaymentMethod"] == "Electronic check", "月租合約": d["Contract"] == "Month-to-month",
-                      "沒有線上安全": d["OnlineSecurity"] == "No", "光纖網路": d["InternetService"] == "Fiber optic",
-                      "使用 12 個月以內": d["tenure"] <= 12, "沒有技術支援": d["TechSupport"] == "No"}.items():
+                      "有網路但沒有線上安全": d["OnlineSecurity"] == "No", "光纖網路": d["InternetService"] == "Fiber optic",
+                      "使用 12 個月以內": d["tenure"] <= 12, "有網路但沒有技術支援": d["TechSupport"] == "No"}.items():
         f = f"'風險因子'[因子] = \"{name}\""
         add(f"{name} 客戶占比", "[因子 客戶占比]", hit.mean(), f)
         add(f"{name} 有", "[因子 流失率]", d.loc[hit, "y"].mean(), f)
@@ -118,10 +118,10 @@ def checks() -> list[tuple[str, str, float]]:
     active, f = d[d["y"] == 0], "'客戶'[狀態] = \"留存\""
     add("在網 客戶數", "[客戶數]", len(active), f)
     add("在網 高風險人數", "[高風險人數]", (active["p"] >= 0.5).sum(), f)
-    add("在網 預期流失月營收", "[預期流失月營收]", (active["p"] * active["MonthlyCharges"]).sum(), f)
+    add("在網 風險加權月營收", "[風險加權月營收]", (active["p"] * active["MonthlyCharges"]).sum(), f)
     top = active.sort_values(["p", "id"], ascending=[False, True]).groupby("Contract").head(100)
     add("挽留名單 人數", "[客戶數]", len(top), "'客戶'[挽留名單] = \"是\"")
-    add("挽留名單 預期流失月營收", "[預期流失月營收]", (top["p"] * top["MonthlyCharges"]).sum(), "'客戶'[挽留名單] = \"是\"")
+    add("挽留名單 風險加權月營收", "[風險加權月營收]", (top["p"] * top["MonthlyCharges"]).sum(), "'客戶'[挽留名單] = \"是\"")
     return out
 
 

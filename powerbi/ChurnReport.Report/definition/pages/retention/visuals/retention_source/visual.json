@@ -19,7 +19,7 @@
               {
                 "textRuns": [
                   {
-                    "value": "資料來源：Kaggle Playground Series S6E3（合成資料）　金額單位：美元　｜　機率來自沒看過這位客戶的模型（5 折交叉驗證）；資料是合成的，客戶編號不是真人",
+                    "value": "資料來源：Kaggle Playground Series S6E3（合成資料）　金額單位：美元　｜　風險加權月營收＝預測流失機率 × 月費，用來排順序，不是未來會損失的金額；資料是合成的，客戶編號不是真人",
                     "textStyle": {
                       "fontFamily": "Segoe UI",
                       "fontSize": "10px",

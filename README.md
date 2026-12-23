@@ -9,7 +9,7 @@
 | **方法** | EDA 與統計檢定、LightGBM 流失預測、KMeans 客群分群，並以 Power BI 報表、Tableau 儀表板與 Streamlit App 呈現 |
 | **成果** | 5 折交叉驗證 AUC **0.916 ± 0.001**；各客群預測與實際流失率差距皆小於 0.1 個百分點；**高風險客群占客戶數 28.5%，卻貢獻 64.3% 的流失月營收** |
 
-![Tableau 總覽儀表板](tableau/overview.png)
+![流失總覽](docs/screenshots/powerbi-overview.png)
 
 ---
 
@@ -40,7 +40,7 @@
 
 ### 風險因子數
 
-自訂指標：每位客戶符合幾個高風險特徵，0 到 6 個。6 個特徵為電子支票付款、月租合約、沒有線上安全、光纖網路、使用 12 個月以內、沒有技術支援。
+自訂指標：每位客戶符合幾個高風險特徵，0 到 6 個。6 個特徵為電子支票付款、月租合約、有網路但沒有線上安全、光纖網路、使用 12 個月以內、有網路但沒有技術支援。
 
 | 風險因子數 | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|---|
@@ -48,7 +48,7 @@
 | 流失率 | 0.4% | 2.3% | 6.2% | 15.2% | 30.9% | 52.9% | 74.8% |
 | 流失月營收占比 | 0.3% | 1.1% | 2.8% | 6.2% | 16.1% | 37.1% | 36.4% |
 
-- **挑選與驗證**：以一半客戶挑出 Cramér's V 最大的 6 個特徵，再於另一半客戶檢驗排序能力，AUC 為 0.890，模型為 0.917。
+- **挑選與驗證**：以一半客戶挑出 Cramér's V 最大的 6 個特徵，再於另一半客戶檢驗排序能力，AUC 為 0.890，模型為 0.917。同樣選出 154,864 位客戶，因子數涵蓋 71.6% 的流失客戶，模型涵蓋 75.5%。
 - **用途**：不需要模型即可計算。符合 5 個以上的客戶占 26.1%，貢獻 73.4% 的流失月營收，可作為挽留名單的初步篩選。
 - **限制**：資料沒有時間欄位，只能說明因子與流失相關，無法證明因子會先於流失變化。
 
@@ -59,7 +59,7 @@
 | 流失率 | 流失人數 ÷ 客戶數。資料沒有時間欄位，為這批客戶的流失比例，不是月流失率 |
 | 流失月營收 | 流失客戶的月費加總 |
 | 預測流失率 | 5 折交叉驗證 out-of-fold 機率的平均，每位客戶的機率來自未看過該客戶的模型 |
-| 預期流失月營收 | 每位尚未流失客戶的預測流失機率 × 月費，加總 |
+| 風險加權月營收 | 每位客戶的預測流失機率 × 月費，加總。用於比較風險集中在何處、安排優先順序；資料沒有預測期間，不代表未來會損失的金額 |
 
 ### 挽留建議
 
@@ -76,7 +76,7 @@
 ```
 train.csv ─► train_and_save.py ─┬─► 模型檔 ─► app.py ─► Streamlit 模型展示
                                 └─► oof_predictions.csv ─► export_for_tableau.py ─┬─► Power BI 報表
-                                                                                    └─► Tableau 儀表板
+                                                                                  └─► Tableau 儀表板
 
 churn_features.py：訓練、匯出與 App 共用的特徵工程與編碼模組
 ```
@@ -88,9 +88,10 @@ churn_features.py：訓練、匯出與 App 共用的特徵工程與編碼模組
 | `train_and_save.py` | 交叉驗證、訓練最終 LightGBM 與 KMeans，輸出模型檔與 out-of-fold 預測 |
 | `app.py` | Streamlit App：模型展示與挽留方案試算，調整客戶資料即可看到流失機率、所屬客群與挽留建議如何變化 |
 | `export_for_tableau.py` | 輸出 Power BI 與 Tableau 所需的客戶明細、特徵重要度與資料品質表 |
+| `build_tableau.py` | 產生 Tableau 工作簿 `tableau/churn.twbx` |
 | `validate_risk_factors.py` | 風險因子數的挑選與驗證 |
 | `powerbi/` | Power BI 專案檔 `ChurnReport.pbip`，由 `scripts/build_pbip.py` 產生 |
-| `scripts/check_powerbi.py` | 以 Power BI 的 DAX 量值與原始資料的計算結果比對，共 140 項 |
+| `scripts/check_powerbi.py` | 以 Power BI 的 DAX 量值與原始資料的計算結果比對，共 140 項；需於 Windows 開啟報表後執行 |
 | `tests/` | 測試：單筆與批次預測一致性、未知類別處理、Tableau 匯出邏輯 |
 | `model_lgbm.joblib` / `kmeans.joblib` / `seg_scaler.joblib` | 模型檔：LightGBM、KMeans 與標準化器 |
 | `meta.json` / `category_levels.json` | 模型設定：特徵順序、客群標籤、評估指標、類別欄位的可選值 |
@@ -98,7 +99,7 @@ churn_features.py：訓練、匯出與 App 共用的特徵工程與編碼模組
 
 ### Power BI 報表
 
-共四頁：流失總覽、客群分析、風險因子數、挽留名單。長條橘色代表流失率高於整體，藍色代表低於整體。
+共四頁：流失總覽、客群分析、風險因子數、挽留名單。流失率的長條橘色為高於整體、藍色為低於整體；金額的橘色為流失或風險金額，灰色為對照。
 
 | 流失總覽 | 客群分析 |
 |---|---|
@@ -108,11 +109,15 @@ churn_features.py：訓練、匯出與 App 共用的特徵工程與編碼模組
 |---|---|
 | ![風險因子數](docs/screenshots/powerbi-factors.png) | ![挽留名單](docs/screenshots/powerbi-retention.png) |
 
-開啟方式：先執行 `export_for_tableau.py`，再以 Power BI Desktop 開啟 `powerbi/ChurnReport.pbip`，於「編輯參數」將 `DataFolder` 改為本機 `tableau/` 資料夾的完整路徑，結尾須有 `\`，最後重新整理。
+開啟方式：先依序執行 `train_and_save.py` 與 `export_for_tableau.py`，再以 Power BI Desktop 開啟 `powerbi/ChurnReport.pbip`，於「編輯參數」將 `DataFolder` 改為本機 `tableau/` 資料夾的完整路徑，結尾須有 `\`，最後重新整理。
 
 ### Tableau 儀表板
 
-單頁總覽儀表板，包含客戶數、流失人數、流失率、月營收與流失月營收等 KPI，合約類型、付款方式、使用月數、網路服務的流失率，以及各合約類型的流失與留存月營收。
+共兩頁：流失總覽、風險與挽留。點選任一長條，同頁其他圖表會一起篩選。工作簿由 `build_tableau.py` 產生，資料一併打包於 `tableau/churn.twbx`，可用 Tableau Public 開啟。
+
+| 流失總覽 | 風險與挽留 |
+|---|---|
+| ![Tableau 流失總覽](docs/screenshots/tableau-overview.png) | ![Tableau 風險與挽留](docs/screenshots/tableau-risk.png) |
 
 ---
 
@@ -132,6 +137,9 @@ uv run streamlit run app.py
 
 # 匯出 Tableau 資料至 tableau/
 uv run export_for_tableau.py
+
+# 產生 Tableau 工作簿 tableau/churn.twbx
+uv run --with tableauhyperapi build_tableau.py
 ```
 
 ---
@@ -153,5 +161,5 @@ uv run export_for_tableau.py
 - **評估與最終模型分離**：以 5 折交叉驗證評估表現，再以全部資料訓練最終模型。儀表板與客群分析使用 out-of-fold 預測，確保預測與實際的比較建立在樣本外結果上。
 - **一致的特徵處理**：訓練、匯出與 App 共用 `churn_features.py`。one-hot 編碼採用訓練時的固定類別清單，確保單筆與批次預測一致，遇到未知類別則直接報錯，並以測試驗證此行為。
 - **缺值處理**：TotalCharges 缺值以「使用月數 × 月費」補值，兩者的中位數比值為 1.00、相關係數 0.99；新客補值為 0，而非全體中位數。
-- **重視排序而非絕對機率**：合成資料的個體預測機率普遍不高，因此著重模型的排序能力與群體層級的校準。
+- **排序與校準並重**：以 AUC 衡量排序能力；將預測機率分成 10 個等距區間，各區間的平均預測機率與實際流失率最多相差 0.7 個百分點，因此機率可直接用於風險分級。
 - **分群前標準化**：KMeans 以距離為基礎，未標準化時 TotalCharges 占總變異的 99.97%，分群結果將只反映 TotalCharges。

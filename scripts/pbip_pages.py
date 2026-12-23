@@ -125,40 +125,41 @@ def factors():
         ("這 6 個因子怎麼挑的、準不準", 16, True, INK),
         ("用一半客戶，挑出和流失關聯最強（Cramér's V 最大）的 6 個特徵。", 13, False, INK2),
         ("拿另一半沒看過的客戶檢查：只看因子數排序，AUC 0.890；模型 0.917。", 13, False, INK2),
-        ("因子數的排序能力接近模型，而且第一線人員自己數得出來。", 13, False, INK2)], boxed=True))
+        ("同樣找出 15.5 萬人，因子數抓到 71.6% 的流失者，模型抓到 75.5%。", 13, False, INK2)], boxed=True))
     v.append(footer("factors", "因子和流失有關，不代表是原因；要確認挽留方案有沒有用，得做隨機分組實驗"))
     return {"name": "factors", "displayName": "風險因子數", "visuals": v}
 
 
 def retention():
-    v = header("retention", "挽留名單", "還沒流失的客戶，先聯絡誰")
+    v = header("retention", "挽留名單", "還沒流失的客戶，風險集中在哪裡、可以先聯絡誰")
     v += [slicer("rt_contract", slicer_x(0, 2), 56, 184, "客戶", "合約", "合約類型"),
           slicer("rt_seg", slicer_x(1, 2), 56, 184, "客戶", "客群", "客群")]
     for i, (m, title, r, money) in enumerate([
             ("客戶數", "還沒流失的客戶", ("月營收", X("月營收"), 1000000), False),
-            ("高風險人數", "高風險客戶（機率 50% 以上）", ("占", X("高風險人數率")), False),
-            ("預期流失月營收", "預期流失月營收", ("占月營收", X("預期流失月營收率")), True)]):
+            ("高風險人數", "預測機率 50% 以上的客戶", ("占留存客戶", X("高風險人數率")), False),
+            ("風險加權月營收", "風險加權月營收", ("占留存客戶月營收", X("風險加權月營收率")), True)]):
         x, w = cols(3, i)
         v.append(kpi(f"rt_kpi{i}", x, ROW_KPI, w, KPI_H, X(m), title, [r], millions=money,
-                     info="預期流失月營收＝每位客戶的預測流失機率 × 月費，加總。"))
+                     info="風險加權月營收＝每位客戶的預測流失機率 × 月費，加總。用來比較哪裡的風險集中、排優先順序；資料沒有預測期間，不能當成未來會損失的金額。"))
     xl, wl = grid(0, 4)
     xr, wr = grid(4, 8)
     lab = {"labels": [{"properties": {"show": P(True), "labelDisplayUnits": D(1000000),
                                       "labelPrecision": {"expr": {"Literal": {"Value": "2L"}}}}}]}
     for i, (f, title) in enumerate([("合約", "依合約類型"), ("客群", "依客群")]):
         v.append(visual(f"rt_bar{i}", "clusteredBarChart", xl, ROW2 if i == 0 else ROW3, wl, HALF,
-                        {"Category": [named(C(f), title)], "Y": [named(X("預期流失月營收"), "預期流失月營收")]},
-                        "預期流失月營收", None, {"dataPoint": [{"properties": {"fill": color(UNFAV)}}], **lab},
-                        sort=(X("預期流失月營收"), "Descending"), subtitle=title))
+                        {"Category": [named(C(f), title)], "Y": [named(X("風險加權月營收"), "風險加權月營收")]},
+                        "風險加權月營收", None, {"dataPoint": [{"properties": {"fill": color(UNFAV)}}], **lab,
+                         "categoryAxis": [{"properties": {"maxMarginFactor": {"expr": {"Literal": {"Value": "45L"}}}}}]},
+                        sort=(X("風險加權月營收"), "Descending"), subtitle=title))
     v.append(table("rt_list", xr, ROW2, wr, FULL,
                    [named(C("客戶編號"), "客戶編號"), named(C("合約"), "合約"), named(C("客群"), "客群"),
                     named(C("風險因子數"), "風險因子數"), named(X("使用月數（名單）"), "使用月數"), named(X("平均月費"), "月費"),
-                    named(X("預測流失率"), "預測流失機率"), named(X("預期流失月營收元"), "預期損失／月")],
-                   "優先聯絡名單", sort=(X("預期流失月營收元"), "Descending"),
+                    named(X("預測流失率"), "預測流失機率"), named(X("風險加權月費"), "風險加權月費")],
+                   "各合約機率最高的客戶", sort=(X("風險加權月費"), "Descending"),
                    filters=[in_filter("rt_list_f", "客戶", "挽留名單", ["是"])],
-                   subtitle="每種合約取預測流失機率最高的 100 位，共 300 位；依預期損失排序",
+                   subtitle="每種合約取預測流失機率最高的 100 位，共 300 位；依風險加權月費排序",
                    info="全體機率最高的客戶幾乎都是月租、光纖、電子支票、剛加入的人，所以分合約取，才看得到長約裡也有人可能離開。"))
-    v.append(footer("retention", "機率來自沒看過這位客戶的模型（5 折交叉驗證）；資料是合成的，客戶編號不是真人"))
+    v.append(footer("retention", "風險加權月營收＝預測流失機率 × 月費，用來排順序，不是未來會損失的金額；資料是合成的，客戶編號不是真人"))
     return {"name": "retention", "displayName": "挽留名單", "visuals": v,
             "filters": [in_filter("rt_active", "客戶", "狀態", ["留存"])]}
 
