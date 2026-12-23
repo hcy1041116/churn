@@ -1,0 +1,14 @@
+table '風險因子'
+	lineageTag: aefd04c9-0670-572d-8d13-7f112e46e9e3
+
+	column '因子'
+		dataType: string
+		lineageTag: 0ac84b1c-03ed-5441-a2b9-bd7a2d089dcf
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [因子]
+
+	partition '風險因子' = calculated
+		mode: import
+		source =
+			DATATABLE ( "因子", STRING, { { "電子支票付款" }, { "月租合約" }, { "沒有線上安全" }, { "光纖網路" }, { "使用 12 個月以內" }, { "沒有技術支援" } } )

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "retention_source",
+  "position": {
+    "x": 24,
+    "y": 692,
+    "z": 48000,
+    "width": 1232,
+    "height": 24,
+    "tabOrder": 48000
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "資料來源：Kaggle Playground Series S6E3（合成資料）　金額單位：美元　｜　機率來自沒看過這位客戶的模型（5 折交叉驗證）；資料是合成的，客戶編號不是真人",
+                    "textStyle": {
+                      "fontFamily": "Segoe UI",
+                      "fontSize": "10px",
+                      "color": "#605E5C"
+                    }
+                  }
+                ],
+                "horizontalTextAlignment": "left"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

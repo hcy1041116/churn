@@ -1,0 +1,14 @@
+model Model
+	culture: zh-TW
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: zh-TW
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation PBI_QueryOrder = ["客戶","DataFolder"]
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+ref table '客戶'
+ref table '風險因子'

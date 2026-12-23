@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from churn_features import engineer, load_artifacts, model_input, predict_churn
+from churn_features import count_risk_factors, engineer, load_artifacts, model_input, predict_churn
 
 ART = load_artifacts()
 
@@ -92,3 +92,12 @@ def test_app_contract_changes_prediction():
     next(s for s in at.selectbox if s.label.startswith("合約")).select("Two year").run()
     after = float(at.metric[0].value.rstrip("%"))
     assert after < before - 5
+
+
+def test_risk_factor_count_goes_from_zero_to_six():
+    worst = {"PaymentMethod": "Electronic check", "Contract": "Month-to-month", "OnlineSecurity": "No",
+             "InternetService": "Fiber optic", "TechSupport": "No", "tenure": 12}
+    # 沒有網路服務的客戶，線上安全、技術支援是 "No internet service"，不算中
+    best = {"PaymentMethod": "Mailed check", "Contract": "Two year", "OnlineSecurity": "No internet service",
+            "InternetService": "No", "TechSupport": "No internet service", "tenure": 13}
+    assert count_risk_factors(pd.DataFrame([worst, best])).tolist() == [6, 0]

@@ -24,3 +24,12 @@ oof_predictions.csv
 
 # Tableau dashboard 用的客戶明細（~100 MB，用 export_for_tableau.py 重新產生）
 tableau/churn_dashboard.csv
+
+# Power BI Desktop 的本機快取和預覽腳本的暫存
+**/.pbi/
+.pbi_preview.pid
+
+# Tableau 工作簿（內含資料）與預覽暫存
+tableau/*.twbx
+tableau/*.hyper
+.tableau.pid

@@ -6,7 +6,7 @@
 |---|---|
 | **目標** | 預測客戶流失風險，並找出挽留資源應優先投入的客群 |
 | **資料** | [Kaggle Playground Series S6E3](https://www.kaggle.com/competitions/playground-series-s6e3) 電信客戶合成資料，共 594,194 筆，流失率 22.5% |
-| **方法** | EDA 與統計檢定、LightGBM 流失預測、KMeans 客群分群，並以 Streamlit App 與 Tableau 儀表板呈現 |
+| **方法** | EDA 與統計檢定、LightGBM 流失預測、KMeans 客群分群，並以 Power BI 報表、Tableau 儀表板與 Streamlit App 呈現 |
 | **成果** | 5 折交叉驗證 AUC **0.916 ± 0.001**；各客群預測與實際流失率差距皆小於 0.1 個百分點；**高風險客群占客戶數 28.5%，卻貢獻 64.3% 的流失月營收** |
 
 ![Tableau 總覽儀表板](tableau/overview.png)
@@ -38,6 +38,29 @@
 | 高價值客 | 29.7% | 62.5 | $92.2 | 9.2% | 9.2% | 15.0% |
 | 超穩定低風險客 | 17.8% | 55.2 | $24.9 | 1.15% | 1.14% | 0.4% |
 
+### 風險因子數
+
+自訂指標：每位客戶符合幾個高風險特徵，0 到 6 個。6 個特徵為電子支票付款、月租合約、沒有線上安全、光纖網路、使用 12 個月以內、沒有技術支援。
+
+| 風險因子數 | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|---|
+| 客戶占比 | 27.3% | 12.9% | 11.8% | 9.7% | 12.2% | 15.4% | 10.7% |
+| 流失率 | 0.4% | 2.3% | 6.2% | 15.2% | 30.9% | 52.9% | 74.8% |
+| 流失月營收占比 | 0.3% | 1.1% | 2.8% | 6.2% | 16.1% | 37.1% | 36.4% |
+
+- **挑選與驗證**：以一半客戶挑出 Cramér's V 最大的 6 個特徵，再於另一半客戶檢驗排序能力，AUC 為 0.890，模型為 0.917。
+- **用途**：不需要模型即可計算。符合 5 個以上的客戶占 26.1%，貢獻 73.4% 的流失月營收，可作為挽留名單的初步篩選。
+- **限制**：資料沒有時間欄位，只能說明因子與流失相關，無法證明因子會先於流失變化。
+
+### 指標定義
+
+| 指標 | 定義 |
+|---|---|
+| 流失率 | 流失人數 ÷ 客戶數。資料沒有時間欄位，為這批客戶的流失比例，不是月流失率 |
+| 流失月營收 | 流失客戶的月費加總 |
+| 預測流失率 | 5 折交叉驗證 out-of-fold 機率的平均，每位客戶的機率來自未看過該客戶的模型 |
+| 預期流失月營收 | 每位尚未流失客戶的預測流失機率 × 月費，加總 |
+
 ### 挽留建議
 
 - **高風險客**：貢獻 64% 的流失月營收，為首要挽留對象。可提供月租轉年約優惠，並推廣 OnlineSecurity、TechSupport 等加值服務。
@@ -52,7 +75,8 @@
 
 ```
 train.csv ─► train_and_save.py ─┬─► 模型檔 ─► app.py ─► Streamlit 模型展示
-                                └─► oof_predictions.csv ─► export_for_tableau.py ─► Tableau 儀表板
+                                └─► oof_predictions.csv ─► export_for_tableau.py ─┬─► Power BI 報表
+                                                                                    └─► Tableau 儀表板
 
 churn_features.py：訓練、匯出與 App 共用的特徵工程與編碼模組
 ```
@@ -63,11 +87,28 @@ churn_features.py：訓練、匯出與 App 共用的特徵工程與編碼模組
 | `churn_features.py` | 共用模組：特徵工程、one-hot 編碼、模型載入與評分 |
 | `train_and_save.py` | 交叉驗證、訓練最終 LightGBM 與 KMeans，輸出模型檔與 out-of-fold 預測 |
 | `app.py` | Streamlit App：模型展示與挽留方案試算，調整客戶資料即可看到流失機率、所屬客群與挽留建議如何變化 |
-| `export_for_tableau.py` | 輸出 Tableau 所需的客戶明細、特徵重要度與資料品質表 |
+| `export_for_tableau.py` | 輸出 Power BI 與 Tableau 所需的客戶明細、特徵重要度與資料品質表 |
+| `validate_risk_factors.py` | 風險因子數的挑選與驗證 |
+| `powerbi/` | Power BI 專案檔 `ChurnReport.pbip`，由 `scripts/build_pbip.py` 產生 |
+| `scripts/check_powerbi.py` | 以 Power BI 的 DAX 量值與原始資料的計算結果比對，共 140 項 |
 | `tests/` | 測試：單筆與批次預測一致性、未知類別處理、Tableau 匯出邏輯 |
 | `model_lgbm.joblib` / `kmeans.joblib` / `seg_scaler.joblib` | 模型檔：LightGBM、KMeans 與標準化器 |
 | `meta.json` / `category_levels.json` | 模型設定：特徵順序、客群標籤、評估指標、類別欄位的可選值 |
 | `Dockerfile` / `railway.json` | 部署設定 |
+
+### Power BI 報表
+
+共四頁：流失總覽、客群分析、風險因子數、挽留名單。長條橘色代表流失率高於整體，藍色代表低於整體。
+
+| 流失總覽 | 客群分析 |
+|---|---|
+| ![流失總覽](docs/screenshots/powerbi-overview.png) | ![客群分析](docs/screenshots/powerbi-segments.png) |
+
+| 風險因子數 | 挽留名單 |
+|---|---|
+| ![風險因子數](docs/screenshots/powerbi-factors.png) | ![挽留名單](docs/screenshots/powerbi-retention.png) |
+
+開啟方式：先執行 `export_for_tableau.py`，再以 Power BI Desktop 開啟 `powerbi/ChurnReport.pbip`，於「編輯參數」將 `DataFolder` 改為本機 `tableau/` 資料夾的完整路徑，結尾須有 `\`，最後重新整理。
 
 ### Tableau 儀表板
 
@@ -107,7 +148,7 @@ uv run export_for_tableau.py
 ## 設計決策
 
 - **評估指標**：流失率 22.5%，類別不平衡，因此以 AUC 與 PR-AUC 評估，而非 accuracy。全部預測為不流失即可達 77.5% accuracy，卻無法辨識任何流失客戶。
-- **資料洩漏檢查**：單一特徵的 AUC 最高為 tenure 的 0.79，移除後整體 AUC 幾乎不變，顯示模型表現來自多項特徵的綜合訊號。
+- **資料洩漏檢查**：單一特徵的 AUC 最高為 tenure 的 0.79，連同由它算出的欄位一起移除後，整體 AUC 由 0.912 降至 0.897，顯示模型表現來自多項特徵的綜合訊號。
 - **模型選擇**：GradientBoosting、HistGB、LightGBM 的 AUC 皆為 0.916，Logistic Regression 為 0.912，差距在交叉驗證標準差內。選用 LightGBM 是考量其在此資料規模下的訓練速度與記憶體用量。
 - **評估與最終模型分離**：以 5 折交叉驗證評估表現，再以全部資料訓練最終模型。儀表板與客群分析使用 out-of-fold 預測，確保預測與實際的比較建立在樣本外結果上。
 - **一致的特徵處理**：訓練、匯出與 App 共用 `churn_features.py`。one-hot 編碼採用訓練時的固定類別清單，確保單筆與批次預測一致，遇到未知類別則直接報錯，並以測試驗證此行為。

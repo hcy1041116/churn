@@ -1,0 +1,274 @@
+table '客戶'
+	lineageTag: d8a216e8-b162-5cdb-8597-83e2fbcc66b4
+
+	measure '客戶數' = COUNTROWS ( '客戶' )
+		formatString: #,0
+		lineageTag: d8351f0d-70a2-5820-b825-18eeec574380
+
+	measure '流失人數' = SUM ( '客戶'[是否流失] )
+		formatString: #,0
+		lineageTag: 05b33663-61d2-5423-955b-31c8941e95ba
+
+	/// 這批客戶的流失比例；資料沒有時間欄位，不是月流失率
+	measure '流失率' = DIVIDE ( [流失人數], [客戶數] )
+		formatString: 0.0%
+		lineageTag: 6ba9bab7-3998-50aa-8035-70a742279ea2
+
+	/// 目前篩選範圍的整體，長條上色的比較基準
+	measure '整體流失率' = CALCULATE ( [流失率], ALLSELECTED ( '客戶' ) )
+		formatString: 0.0%
+		lineageTag: 014b58da-b8fa-5e45-93e5-23005190d77b
+
+	/// 不受篩選影響的全體流失率
+	measure '整體流失率全體' = CALCULATE ( [流失率], ALL ( '客戶' ) )
+		formatString: 0.0%
+		lineageTag: db9c855f-dc51-5cd4-a3d9-10ef7b9879c1
+
+	/// 高於整體橘色，低於整體藍色
+	measure '流失率 長條顏色' = VAR r = [流失率] RETURN IF ( NOT ISBLANK ( r ), IF ( r > [整體流失率], "#E66C37", "#118DFF" ) )
+		lineageTag: 8ddcb202-f0bf-5641-ab5b-584c46cb8d16
+
+	/// 小字用深一點的同色系，對比 4.5:1 以上
+	measure '流失率 字色' = VAR r = [流失率] RETURN IF ( NOT ISBLANK ( r ), IF ( r > [整體流失率], "#B84A12", "#0F6CBD" ) )
+		lineageTag: 9cb662e4-a9d9-5bc5-b46f-eb50f6a40fdc
+
+	/// 交叉驗證 out-of-fold 機率的平均
+	measure '預測流失率' = AVERAGE ( '客戶'[預測流失機率] )
+		formatString: 0.0%
+		lineageTag: a4fc2b9d-1864-59c5-9902-cc0db6a6ac9f
+
+	/// 每位客戶的月費加總
+	measure '月營收' = SUM ( '客戶'[月費] )
+		formatString: \$#,0
+		lineageTag: b16d479a-4386-5235-8897-b86584277034
+
+	/// 流失客戶的月費加總
+	measure '流失月營收' = SUMX ( '客戶', '客戶'[月費] * '客戶'[是否流失] )
+		formatString: \$#,0
+		lineageTag: 5ed82c9b-8f27-5be0-8613-6db99ff4e654
+
+	measure '流失月營收率' = DIVIDE ( [流失月營收], [月營收] )
+		formatString: 0.0%
+		lineageTag: 76db6f83-42c4-5825-909a-85abc29c13cb
+
+	measure '客戶數占比' = DIVIDE ( [客戶數], CALCULATE ( [客戶數], ALLSELECTED ( '客戶' ) ) )
+		formatString: 0.0%
+		lineageTag: 8969ac9b-f222-5cc0-a436-dc11dce96c32
+
+	measure '流失月營收占比' = DIVIDE ( [流失月營收], CALCULATE ( [流失月營收], ALLSELECTED ( '客戶' ) ) )
+		formatString: 0.0%
+		lineageTag: 3cb3f2dc-8ded-50a5-8bde-8575315524a1
+
+	measure '客戶數占比全體' = DIVIDE ( [客戶數], CALCULATE ( [客戶數], ALL ( '客戶' ) ) )
+		formatString: 0.0%
+		lineageTag: 09e0341e-0967-5436-9aff-99e7ba7e61cc
+
+	measure '流失月營收占比全體' = DIVIDE ( [流失月營收], CALCULATE ( [流失月營收], ALL ( '客戶' ) ) )
+		formatString: 0.0%
+		lineageTag: 32d8c72c-ab07-5f72-b28c-64276b93a66a
+
+	measure '平均使用月數' = AVERAGE ( '客戶'[使用月數] )
+		formatString: 0.0
+		lineageTag: 0f4d0b83-51e8-5b0a-8bd0-cafba2745c45
+
+	/// 名單上單一客戶的使用月數
+	measure '使用月數（名單）' = MAX ( '客戶'[使用月數] )
+		formatString: 0
+		lineageTag: e7658f67-3a97-5f55-835c-5513ddf866b7
+
+	measure '平均月費' = AVERAGE ( '客戶'[月費] )
+		formatString: \$#,0.00
+		lineageTag: 26def2d8-776e-5b35-8329-bbd38e222e88
+
+	/// 預測流失機率 50% 以上
+	measure '高風險人數' = COUNTROWS ( FILTER ( '客戶', '客戶'[預測流失機率] >= 0.5 ) ) + 0
+		formatString: #,0
+		lineageTag: 206e153e-46b5-5405-b971-ccce6533df03
+
+	measure '高風險人數率' = DIVIDE ( [高風險人數], [客戶數] )
+		formatString: 0.0%
+		lineageTag: 35ef0fc0-a8b6-587a-87cd-d1202f3bc583
+
+	/// 預測流失機率 × 月費，加總
+	measure '預期流失月營收' = SUMX ( '客戶', '客戶'[月費] * '客戶'[預測流失機率] )
+		formatString: \$#,0
+		lineageTag: 4e829ed4-439b-5d49-920f-0543c2177618
+
+	/// 名單上單一客戶的金額，顯示到分
+	measure '預期流失月營收元' = [預期流失月營收]
+		formatString: \$#,0.00
+		lineageTag: 364698c5-c74e-5a7b-bd73-1ad767c9aa35
+
+	measure '預期流失月營收率' = DIVIDE ( [預期流失月營收], [月營收] )
+		formatString: 0.0%
+		lineageTag: 717852dd-cfb5-5c38-8182-cf113a66221a
+
+	measure '因子 客戶占比' =
+			DIVIDE ( SWITCH ( SELECTEDVALUE ( '風險因子'[因子] ),
+			    "電子支票付款", CALCULATE ( [客戶數], '客戶'[付款方式] = "Electronic check" ),
+			    "月租合約", CALCULATE ( [客戶數], '客戶'[合約類型] = "Month-to-month" ),
+			    "沒有線上安全", CALCULATE ( [客戶數], '客戶'[線上安全] = "No" ),
+			    "光纖網路", CALCULATE ( [客戶數], '客戶'[網路服務] = "Fiber optic" ),
+			    "使用 12 個月以內", CALCULATE ( [客戶數], '客戶'[使用月數分組] = "0-12 個月" ),
+			    "沒有技術支援", CALCULATE ( [客戶數], '客戶'[技術支援] = "No" ) ),
+			[客戶數] )
+		formatString: 0.0%
+		lineageTag: 702c813c-b6c3-5aec-9770-92045cfa3e57
+
+	measure '因子 流失率' =
+			SWITCH ( SELECTEDVALUE ( '風險因子'[因子] ),
+			    "電子支票付款", CALCULATE ( [流失率], '客戶'[付款方式] = "Electronic check" ),
+			    "月租合約", CALCULATE ( [流失率], '客戶'[合約類型] = "Month-to-month" ),
+			    "沒有線上安全", CALCULATE ( [流失率], '客戶'[線上安全] = "No" ),
+			    "光纖網路", CALCULATE ( [流失率], '客戶'[網路服務] = "Fiber optic" ),
+			    "使用 12 個月以內", CALCULATE ( [流失率], '客戶'[使用月數分組] = "0-12 個月" ),
+			    "沒有技術支援", CALCULATE ( [流失率], '客戶'[技術支援] = "No" ) )
+		formatString: 0.0%
+		lineageTag: c304c285-b4ac-57ce-a790-a1d863027703
+
+	measure '因子 沒有時流失率' =
+			SWITCH ( SELECTEDVALUE ( '風險因子'[因子] ),
+			    "電子支票付款", CALCULATE ( [流失率], '客戶'[付款方式] <> "Electronic check" ),
+			    "月租合約", CALCULATE ( [流失率], '客戶'[合約類型] <> "Month-to-month" ),
+			    "沒有線上安全", CALCULATE ( [流失率], '客戶'[線上安全] <> "No" ),
+			    "光纖網路", CALCULATE ( [流失率], '客戶'[網路服務] <> "Fiber optic" ),
+			    "使用 12 個月以內", CALCULATE ( [流失率], '客戶'[使用月數分組] <> "0-12 個月" ),
+			    "沒有技術支援", CALCULATE ( [流失率], '客戶'[技術支援] <> "No" ) )
+		formatString: 0.0%
+		lineageTag: d3cc57e6-31e1-575a-92c3-c009abf25e4a
+
+	column '客戶編號'
+		dataType: string
+		lineageTag: 91305a27-3574-5517-a6a7-a049f2073b16
+		summarizeBy: none
+		sourceColumn: 客戶編號
+
+	column '合約類型'
+		dataType: string
+		lineageTag: 2172d34f-72d4-5a0b-ba47-b8e4dfceb703
+		summarizeBy: none
+		sourceColumn: 合約類型
+
+	column '付款方式'
+		dataType: string
+		lineageTag: 166f895a-bf8f-59fe-88f0-eb5114dd90e0
+		summarizeBy: none
+		sourceColumn: 付款方式
+
+	column '網路服務'
+		dataType: string
+		lineageTag: 8b5376e0-7b8e-5c94-9296-1dfc6ee68b16
+		summarizeBy: none
+		sourceColumn: 網路服務
+
+	column '使用月數分組'
+		dataType: string
+		lineageTag: 75b2d8eb-f217-5623-805b-75ef94a06f85
+		summarizeBy: none
+		sourceColumn: 使用月數分組
+
+	column '客群'
+		dataType: string
+		lineageTag: a85ecd9a-2038-5906-a3c5-9156dcccf722
+		summarizeBy: none
+		sourceColumn: 客群
+
+	column '狀態'
+		dataType: string
+		lineageTag: fa8c51e1-bec4-5502-a242-451de3b9ae94
+		summarizeBy: none
+		sourceColumn: 狀態
+
+	column '風險等級'
+		dataType: string
+		lineageTag: dc7780dc-cb67-5a00-bc44-318e6f66c2a5
+		summarizeBy: none
+		sourceColumn: 風險等級
+
+	column '挽留名單'
+		dataType: string
+		lineageTag: 9dee3e29-cc7f-57c0-afc2-7ab20b7e1afa
+		summarizeBy: none
+		sourceColumn: 挽留名單
+
+	column '風險因子數'
+		dataType: string
+		lineageTag: cbbc532a-7389-522a-b7f6-b3e61a8f3b6d
+		summarizeBy: none
+		sourceColumn: 風險因子數
+
+	column '線上安全'
+		dataType: string
+		lineageTag: 5926ca78-aee2-502e-9e28-5790fe861a03
+		summarizeBy: none
+		sourceColumn: 線上安全
+
+	column '技術支援'
+		dataType: string
+		lineageTag: 2228aabe-9f3d-51c1-b407-028819b065d8
+		summarizeBy: none
+		sourceColumn: 技術支援
+
+	column '是否流失'
+		dataType: int64
+		formatString: 0
+		lineageTag: b0f805a9-d0c8-510d-8f38-6976e1221d8e
+		summarizeBy: none
+		sourceColumn: 是否流失
+
+	column '使用月數'
+		dataType: int64
+		formatString: 0
+		lineageTag: c9dea2f9-1901-58b7-b38a-3b68bb479943
+		summarizeBy: none
+		sourceColumn: 使用月數
+
+	column '月費'
+		dataType: double
+		formatString: \$#,0.00
+		lineageTag: 661affe2-5afe-5f1c-81d3-627c3da70db8
+		summarizeBy: none
+		sourceColumn: 月費
+
+	column '預測流失機率'
+		dataType: double
+		formatString: 0.0000
+		lineageTag: 6b7069eb-9e96-5a53-a31e-2cf8e6c35b59
+		summarizeBy: none
+		sourceColumn: 預測流失機率
+
+	column '合約'
+		dataType: string
+		lineageTag: af08c8e3-06b7-5656-a83f-a7b58c0ec03a
+		summarizeBy: none
+		sourceColumn: 合約
+
+	column '付款'
+		dataType: string
+		lineageTag: 8e6277dc-f7aa-5a3c-821d-bf1a39c58150
+		summarizeBy: none
+		sourceColumn: 付款
+
+	column '網路'
+		dataType: string
+		lineageTag: 2aa33c4b-324a-5eb6-9d01-84faf3499ea7
+		summarizeBy: none
+		sourceColumn: 網路
+
+	partition '客戶' = m
+		mode: import
+		source =
+			let
+			    Source = Csv.Document(File.Contents(DataFolder & "churn_dashboard.csv"),
+			                          [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+			    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+			    Picked = Table.SelectColumns(Promoted, {"客戶編號", "合約類型", "付款方式", "網路服務", "使用月數分組", "客群", "狀態", "風險等級", "挽留名單", "風險因子數", "線上安全", "技術支援", "流失人數", "使用月數", "月營收", "預測流失機率"}),
+			    Typed = Table.TransformColumnTypes(Picked, {{"客戶編號", type text}, {"合約類型", type text}, {"付款方式", type text}, {"網路服務", type text}, {"使用月數分組", type text}, {"客群", type text}, {"狀態", type text}, {"風險等級", type text}, {"挽留名單", type text}, {"風險因子數", type text}, {"線上安全", type text}, {"技術支援", type text}, {"流失人數", Int64.Type}, {"使用月數", Int64.Type}, {"月營收", type number}, {"預測流失機率", type number}}, "en-US"),
+			    Renamed = Table.RenameColumns(Typed, {{"流失人數", "是否流失"}, {"月營收", "月費"}}),
+			    Zh0 = Table.AddColumn(Renamed, "合約", each Record.Field([#"Month-to-month" = "月租", #"One year" = "一年約", #"Two year" = "兩年約"], [合約類型]), type text),
+			    Zh1 = Table.AddColumn(Zh0, "付款", each Record.Field([#"Electronic check" = "電子支票", #"Mailed check" = "紙本支票", #"Bank transfer (automatic)" = "銀行自動轉帳", #"Credit card (automatic)" = "信用卡自動扣款"], [付款方式]), type text),
+			    Zh2 = Table.AddColumn(Zh1, "網路", each Record.Field([#"Fiber optic" = "光纖", #"DSL" = "DSL", #"No" = "無網路服務"], [網路服務]), type text)
+			in
+			    Zh2
+
+	annotation PBI_ResultType = Table

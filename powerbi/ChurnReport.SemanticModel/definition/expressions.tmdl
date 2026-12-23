@@ -1,0 +1,4 @@
+expression DataFolder = "C:\path\to\churn\tableau\" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: e2466883-1ab5-512d-84c1-83dc0011c5f6
+
+	annotation PBI_ResultType = Text

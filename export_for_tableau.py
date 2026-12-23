@@ -20,6 +20,7 @@ import pandas as pd
 from churn_features import (
     churn_prob_for_bi,
     count_addons,
+    count_risk_factors,
     engineer,
     load_artifacts,
     predict_segment,
@@ -105,6 +106,9 @@ def build_dashboard(mart: pd.DataFrame) -> pd.DataFrame:
         # 排序用：月費區間、風險等級照文字排會亂掉，排序視窗選這兩欄的最小值
         "區間排序": lo,
         "等級排序": risk.map(RISK_ORDER),
+        # ---- 風險因子（定義見 churn_features.py 的 RISK_FACTORS）----
+        "風險因子數": count_risk_factors(mart).astype(str) + " 個",
+        "線上安全": mart["OnlineSecurity"], "技術支援": mart["TechSupport"],
     })
 
 

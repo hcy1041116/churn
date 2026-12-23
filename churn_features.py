@@ -21,6 +21,24 @@ def count_addons(d: pd.DataFrame) -> pd.Series:
     return (d[ADDON_COLS] == "Yes").sum(axis=1)
 
 
+# 風險因子：效果量（Cramér's V）最大的 6 個欄位，各取流失率最高的那個值。
+# 只用一半客戶挑（validate_risk_factors.py），第 6 名 0.416、第 7 名 0.366，取到 6 個剛好有落差
+RISK_FACTORS = {
+    "PaymentMethod": "Electronic check",
+    "Contract": "Month-to-month",
+    "OnlineSecurity": "No",
+    "InternetService": "Fiber optic",
+    "TechSupport": "No",
+}
+NEW_CUSTOMER_MONTHS = 12   # 第 6 個因子：使用月數在 12 個月以內
+
+
+def count_risk_factors(d: pd.DataFrame) -> pd.Series:
+    """風險因子數：每位客戶中了幾個風險因子，0 到 6。"""
+    hits = sum((d[col] == value).astype(int) for col, value in RISK_FACTORS.items())
+    return hits + (d["tenure"] <= NEW_CUSTOMER_MONTHS).astype(int)
+
+
 def engineer(d: pd.DataFrame) -> pd.DataFrame:
     """衍生特徵：平均每月花費、加值服務數。回傳新表，不改動傳進來的 d。"""
     d = d.copy()
