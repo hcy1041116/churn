@@ -6,7 +6,7 @@
 |---|---|
 | **目標** | 預測客戶流失風險，並找出挽留資源應優先投入的客群 |
 | **資料** | [Kaggle Playground Series S6E3](https://www.kaggle.com/competitions/playground-series-s6e3) 電信客戶合成資料，共 594,194 筆，流失率 22.5% |
-| **方法** | EDA 與統計檢定、LightGBM 流失預測、KMeans 客群分群，並以 Power BI 報表、Tableau 儀表板與 Streamlit App 呈現 |
+| **方法** | EDA 與統計檢定、LightGBM 流失預測、KMeans 客群分群，並以 Power BI 報表、Tableau 儀表板（各四頁，內容相同）與 Streamlit App 呈現 |
 | **成果** | 5 折交叉驗證 AUC **0.916 ± 0.001**；各客群預測與實際流失率差距皆小於 0.1 個百分點；**高風險客群占客戶數 28.5%，卻貢獻 64.3% 的流失月營收** |
 
 ![流失總覽](docs/screenshots/powerbi-overview.png)
@@ -89,6 +89,7 @@ churn_features.py：訓練、匯出與 App 共用的特徵工程與編碼模組
 | `app.py` | Streamlit App：模型展示與挽留方案試算，調整客戶資料即可看到流失機率、所屬客群與挽留建議如何變化 |
 | `export_for_tableau.py` | 輸出 Power BI 與 Tableau 所需的客戶明細、特徵重要度與資料品質表 |
 | `build_tableau.py` | 產生 Tableau 工作簿 `tableau/churn.twbx` |
+| `scripts/check_tableau.py` | 取出工作簿內的公式與篩選條件，在其打包的資料上計算，並與原始資料的計算結果比對，共 1,336 個數字；不需開啟 Tableau |
 | `validate_risk_factors.py` | 風險因子數的挑選與驗證 |
 | `powerbi/` | Power BI 專案檔 `ChurnReport.pbip`，由 `scripts/build_pbip.py` 產生 |
 | `scripts/check_powerbi.py` | 以 Power BI 的 DAX 量值與原始資料的計算結果比對，共 140 項；需於 Windows 開啟報表後執行 |
@@ -113,11 +114,17 @@ churn_features.py：訓練、匯出與 App 共用的特徵工程與編碼模組
 
 ### Tableau 儀表板
 
-共兩頁：流失總覽、風險與挽留。點選任一長條，同頁其他圖表會一起篩選。工作簿由 `build_tableau.py` 產生，資料一併打包於 `tableau/churn.twbx`，可用 Tableau Public 開啟。
+共四頁，指標、圖表與篩選器與 Power BI 報表相同。點選任一長條，同頁其他圖表會一起篩選。
 
-| 流失總覽 | 風險與挽留 |
+| 流失總覽 | 客群分析 |
 |---|---|
-| ![Tableau 流失總覽](docs/screenshots/tableau-overview.png) | ![Tableau 風險與挽留](docs/screenshots/tableau-risk.png) |
+| ![Tableau 流失總覽](docs/screenshots/tableau-overview.png) | ![Tableau 客群分析](docs/screenshots/tableau-segments.png) |
+
+| 風險因子數 | 挽留名單 |
+|---|---|
+| ![Tableau 風險因子數](docs/screenshots/tableau-factors.png) | ![Tableau 挽留名單](docs/screenshots/tableau-retention.png) |
+
+開啟方式：repo 不含客戶明細，因此未附 `.twbx`。先依序執行 `train_and_save.py`、`export_for_tableau.py` 與 `build_tableau.py`，再以 Tableau Public 開啟產生的 `tableau/churn.twbx`，資料已打包在內。
 
 ---
 
@@ -140,6 +147,9 @@ uv run export_for_tableau.py
 
 # 產生 Tableau 工作簿 tableau/churn.twbx
 uv run --with tableauhyperapi build_tableau.py
+
+# 比對 Tableau 工作簿的數字
+uv run --with tableauhyperapi scripts/check_tableau.py
 ```
 
 ---

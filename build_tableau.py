@@ -1,18 +1,21 @@
 """產生 Tableau 工作簿 tableau/churn.twbx（工作簿和資料打包在一起，換電腦也能直接開）。
 
 資料是 export_for_tableau.py 輸出的 tableau/churn_dashboard.csv，和 Power BI 用同一份。
-兩頁儀表板：流失總覽、風險與挽留。長條橘色是流失率高於整體，藍色是低於整體。
+四頁儀表板，內容和 powerbi/ 的報表一樣：流失總覽、客群分析、風險因子數、挽留名單。
+長條橘色是流失率高於整體，藍色是低於整體；整體跟著右上角的篩選器變。
 
 Tableau Public 只接受擷取檔（.hyper），不能直接讀 CSV（2026-12-24 實測：打開時顯示「必須使用擷取」），
 所以先用 Tableau 官方的 tableauhyperapi 把 CSV 轉成擷取檔，再一起打包。
 
-用法：uv run --with tableauhyperapi build_tableau.py
+用法：uv run --with tableauhyperapi build_tableau.py [--page 1~4]（--page：打開時停在第幾頁，預覽用）
 """
+import argparse
 import csv
-import sys
+import re
 import uuid
 import zipfile
 from pathlib import Path
+from urllib.parse import quote
 from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parent
@@ -30,13 +33,35 @@ AVG = {"流失率", "預測流失機率", "平均使用月數", "平均月費"}
 MILLION = 'c"$"#,##0,,.0M;-"$"#,##0,,.0M'
 DOLLAR = 'c"$"#,##0;-"$"#,##0'
 FMT = {"流失率": "p0.0%", "預測流失機率": "p0.0%", "月營收": MILLION, "流失月營收": MILLION, "預期流失月營收": MILLION,
-       "客戶數": "n#,##0;-#,##0", "流失人數": "n#,##0;-#,##0", "平均月費": 'c"$"#,##0.00;-"$"#,##0.00', "平均使用月數": "n#,##0.0;-#,##0.0"}
+       "客戶數": "n#,##0;-#,##0", "流失人數": "n#,##0;-#,##0", "平均月費": 'c"$"#,##0.00;-"$"#,##0.00', "平均使用月數": "n#,##0.0;-#,##0.0",
+       "使用月數": "n#,##0;-#,##0"}
 ALIAS = {"合約類型": {"Month-to-month": "月租", "One year": "一年約", "Two year": "兩年約"},
          "付款方式": {"Electronic check": "電子支票", "Mailed check": "紙本支票", "Bank transfer (automatic)": "銀行自動轉帳",
                   "Credit card (automatic)": "信用卡自動扣款"},
          "網路服務": {"Fiber optic": "光纖", "DSL": "DSL", "No": "無網路服務"}}
-# 整體流失率用 FIXED 算：不受圖上的分組影響
-TONE = ("比整體", 'IF AVG([流失率]) > MIN({FIXED : AVG([流失率])}) THEN "高於整體" ELSE "低於整體" END')
+# 6 個風險因子的條件，和 churn_features.py 的 RISK_FACTORS 一樣。順序照有這個因子時的流失率，由高到低
+FACTORS = {"使用 12 個月以內": "[使用月數分組] = '0-12 個月'", "電子支票付款": "[付款方式] = 'Electronic check'",
+           "月租合約": "[合約類型] = 'Month-to-month'", "光纖網路": "[網路服務] = 'Fiber optic'",
+           "有網路但沒有線上安全": "[線上安全] = 'No'", "有網路但沒有技術支援": "[技術支援] = 'No'"}
+# 計算欄位：名稱 → (公式, 格式)。FIXED 不受圖上的分組和點選影響，只受情境篩選（右上角的篩選器）影響，
+# 等於 Power BI 的 ALLSELECTED
+OVERALL = "MIN({FIXED : AVG([流失率])})"
+CALC = {
+    "整體流失率": (OVERALL, "p0.0%"),
+    "客戶數占比": ("SUM([客戶數]) / MIN({FIXED : SUM([客戶數])})", "p0.0%"),
+    "流失月營收占比": ("SUM([流失月營收]) / MIN({FIXED : SUM([流失月營收])})", "p0.0%"),
+    "流失月營收率": ("SUM([流失月營收]) / SUM([月營收])", "p0.0%"),
+    "高風險人數率": ("SUM([高風險人數]) / SUM([客戶數])", "p0.0%"),
+    "風險加權月營收": ("SUM([月營收] * [預測流失機率])", 'c"$"#,##0,,.00M;-"$"#,##0,,.00M'),
+    "風險加權月營收率": ("SUM([月營收] * [預測流失機率]) / SUM([月營收])", "p0.0%"),
+    "月費": ("SUM([月營收])", 'c"$"#,##0.00;-"$"#,##0.00'),
+    "風險加權月費": ("SUM([月營收] * [預測流失機率])", 'c"$"#,##0.00;-"$"#,##0.00'),
+    **{f"{n}｜客戶占比": (f"SUM(IF {c} THEN 1 ELSE 0 END) / SUM([客戶數])", "p0.0%") for n, c in FACTORS.items()},
+    **{f"{n}｜有": (f"AVG(IF {c} THEN [流失率] END)", "p0.0%") for n, c in FACTORS.items()},
+    **{f"{n}｜沒有": (f"AVG(IF NOT ({c}) THEN [流失率] END)", "p0.0%") for n, c in FACTORS.items()},
+}
+TONE = ("比整體", f"IF ABS(AVG([流失率]) - {OVERALL}) < 0.000001 THEN '等於整體' ELSEIF AVG([流失率]) > {OVERALL} THEN '高於整體' ELSE '低於整體' END")
+CAPTION = {"流失月營收占比": "占流失月營收", **{f"{n}｜客戶占比": n for n in FACTORS}}
 
 
 def a(text):
@@ -55,6 +80,8 @@ def inst(c):
     """欄位在工作表裡的實例名稱：文字欄 none，度量 avg 或 sum，計算欄位 usr。"""
     if c == TONE[0]:
         return f"[usr:{c}:nk]"
+    if c in CALC:
+        return f"[usr:{c}:qk]"
     if dtype(c) == "string":
         return f"[none:{c}:nk]"
     return f"[{'avg' if c in AVG else 'sum'}:{c}:qk]"
@@ -64,12 +91,14 @@ def full(c):
     return f"[{DS}].{inst(c)}"
 
 
-CAPTION = {"預期流失月營收": "風險加權月營收"}   # CSV 的欄名不改，舊的工作簿才不會壞
-
-
 def column_xml(c):
     if c == TONE[0]:
         return f"<column caption='{c}' datatype='string' name='[{c}]' role='measure' type='nominal'><calculation class='tableau' formula='{a(TONE[1])}' /></column>"
+    if c in CALC:
+        formula, fmt = CALC[c]
+        cap = f" caption='{CAPTION[c]}'" if c in CAPTION else ""
+        return (f"<column{cap} datatype='real' default-format='{a(fmt)}' name='[{c}]' role='measure' type='quantitative'>"
+                f"<calculation class='tableau' formula='{a(formula)}' /></column>")
     if dtype(c) == "string":
         al = "".join(f"<alias key='{a(chr(34) + k + chr(34))}' value='{v}' />" for k, v in ALIAS.get(c, {}).items())
         body = f"<aliases>{al}</aliases>" if al else ""
@@ -101,6 +130,9 @@ def datasource(cols):
     def palette(field, pairs):
         maps = "".join(f"<map to='{color}'><bucket>&quot;{v}&quot;</bucket></map>" for v, color in pairs)
         return f"<encoding attr='color' field='{inst(field)}' type='palette'>{maps}</encoding>"
+    share_palette = ("<encoding attr='color' field='[:Measure Names]' type='palette'>" + "".join(
+        f"<map to='{color}'><bucket>&quot;{full(m)}&quot;</bucket></map>" for m, color in (("客戶數占比", GRAY), ("流失月營收占比", ORANGE)))
+        + "</encoding>")
     xmeta = (meta.replace("[churn_dashboard.csv]</parent-name>", "[Extract]</parent-name>")
              .replace(f"<object-id>[{OBJ}]</object-id>", "").replace("</ordinal>", "</ordinal><family>churn_dashboard.csv</family>"))
     extract = (f"<extract count='-1' enabled='true' object-id='' units='records'>"
@@ -113,53 +145,68 @@ def datasource(cols):
 </named-connection></named-connections>{rel}<metadata-records>{meta}</metadata-records></connection>
 <aliases enabled='yes' />
 <column caption='churn_dashboard.csv' datatype='table' name='[__tableau_internal_object_id__].[{OBJ}]' role='measure' type='quantitative' />
-{"".join(column_xml(c) for c in [*cols, TONE[0]])}
-{instance_xml(TONE[0])}{instance_xml("狀態")}
+{"".join(column_xml(c) for c in [*cols, *CALC, TONE[0]])}
+{instance_xml(TONE[0])}{instance_xml("狀態")}{instance_xml("客戶數占比")}{instance_xml("流失月營收占比")}
 {extract}
 <layout dim-ordering='alphabetic' measure-ordering='alphabetic' show-aliased-fields='true' show-structure='true' />
-<style><style-rule element='mark'>{palette(TONE[0], [("高於整體", ORANGE), ("低於整體", BLUE)])}{palette("狀態", [("流失", ORANGE), ("留存", GRAY)])}</style-rule></style>
+<style><style-rule element='mark'>{palette(TONE[0], [("高於整體", ORANGE), ("低於整體", BLUE), ("等於整體", GRAY)])}{palette("狀態", [("流失", ORANGE), ("留存", GRAY)])}{share_palette}</style-rule></style>
 <semantic-values><semantic-value key='[Country].[Name]' value='&quot;Taiwan&quot;' /></semantic-values>
 <object-graph><objects><object caption='churn_dashboard.csv' id='{OBJ}'><properties context=''>{rel}</properties><properties context='extract'><relation name='Extract' table='[Extract].[Extract]' type='table' /></properties></object></objects></object-graph>
 </datasource>"""
 
 
-def member_filter(c, value):
-    return (f"<filter class='categorical' column='{full(c)}'><groupfilter function='member' level='{inst(c)}' "
-            f"member='&quot;{value}&quot;' user:ui-domain='database' user:ui-enumeration='inclusive' user:ui-marker='enumerate' /></filter>")
+def member_filter(c, values):
+    members = "".join(f"<groupfilter function='member' level='{inst(c)}' member='&quot;{v}&quot;' />" for v in values)
+    return (f"<filter class='categorical' column='{full(c)}'><groupfilter function='union' user:ui-domain='database' "
+            f"user:ui-enumeration='inclusive' user:ui-marker='enumerate'>{members}</groupfilter></filter>")
 
 
-def worksheet(name, title, used, rows, cols, color=None, sort=None, only=None, measures=None, style="", fontsize=9, bar=None):
-    """used：用到的欄位。measures：文字表並列的度量。only：(欄位, 值) 篩選。sort：(維度, 度量, 列或欄)。"""
-    fields = list(dict.fromkeys([*used, *([only[0]] if only else [])]))
-    deps = "".join(column_xml(c) for c in fields) + "".join(instance_xml(c) for c in fields)
-    flt, slices = "", []
+def quick_filter(c, group):
+    """右上角的下拉篩選器。context：先篩選再算 FIXED；filter-group：同一頁的圖共用。"""
+    return (f"<filter class='categorical' column='{full(c)}' context='true' filter-group='{group}'><groupfilter function='level-members' "
+            f"level='{inst(c)}' user:ui-enumeration='all' user:ui-marker='enumerate' /></filter>")
+
+
+def with_sources(fields):
+    """計算欄位的公式用到的欄位也要宣告。"""
+    out = list(fields)
+    for c in fields:
+        formula = TONE[1] if c == TONE[0] else CALC[c][0] if c in CALC else ""
+        out += re.findall(r"\[([^\]]+)\]", formula)
+    return list(dict.fromkeys(out))
+
+
+def worksheet(name, title, used, rows, cols, color=None, sort=None, only=(), quick=(), measures=None, mark="Bar", text=(), label="",
+              style="", fontsize=9, bar=None, row_labels=False):
+    """used：用到的欄位。measures：並列的度量（Measure Names）。only：[(欄位, [值])] 固定篩選。quick：[(欄位, 群組編號)] 下拉篩選器。
+    sort：(維度, 度量)，由大到小。text：放在文字標記上的度量，label 是它的排版。"""
+    fields = list(dict.fromkeys([*used, *(c for c, _ in only), *(c for c, _ in quick)]))
+    deps = "".join(column_xml(c) for c in with_sources(fields)) + "".join(instance_xml(c) for c in fields)
+    flt = sorts = ""
+    slices = [full(c) for c, _ in (*only, *quick)]
+    names = f"[{DS}].[:Measure Names]"
     if measures:
         members = "".join(f"<groupfilter function='member' level='[:Measure Names]' member='&quot;{full(m)}&quot;' />" for m in measures)
         order = "".join(f"<bucket>&quot;{full(m)}&quot;</bucket>" for m in measures)
-        flt += f"<filter class='categorical' column='[{DS}].[:Measure Names]'><groupfilter function='union' user:op='manual'>{members}</groupfilter></filter>"
-        flt += f"<manual-sort column='[{DS}].[:Measure Names]' direction='ASC'><dictionary>{order}</dictionary></manual-sort>"
-        slices.append(f"[{DS}].[:Measure Names]")
-    if only:
-        flt += member_filter(*only)
-        slices.append(full(only[0]))
+        flt += f"<filter class='categorical' column='{names}'><groupfilter function='union' user:op='manual'>{members}</groupfilter></filter>"
+        sorts += f"<manual-sort column='{names}' direction='ASC'><dictionary>{order}</dictionary></manual-sort>"
+        slices.append(names)
+    flt += "".join(member_filter(*f) for f in only) + "".join(quick_filter(*f) for f in quick)
     if sort:
-        dim, by, shelf = sort
-        flt += (f"<shelf-sorts><shelf-sort-v2 dimension-to-sort='{full(dim)}' direction='DESC' is-on-innermost-dimension='true' "
-                f"measure-to-sort-by='{full(by)}' shelf='{shelf}' /></shelf-sorts>")
+        sorts = f"<computed-sort column='{full(sort[0])}' direction='DESC' using='{full(sort[1])}' />" + sorts
     if slices:
-        flt += "<slices>" + "".join(f"<column>{s}</column>" for s in slices) + "</slices>"
-    enc = (f"<color column='{full(color)}' />" if color else "") + (f"<text column='[{DS}].[Multiple Values]' />" if measures else "")
+        sorts += "<slices>" + "".join(f"<column>{s}</column>" for s in slices) + "</slices>"
+    enc = f"<color column='{names if color == ':Measure Names' else full(color)}' />" if color else ""
+    enc += f"<text column='[{DS}].[Multiple Values]' />" if measures and mark == "Text" else ""
+    enc += "".join(f"<text column='{full(m)}' />" for m in text)
     fixed = f"<format attr='mark-color' value='{bar}' />" if bar else ""
     runs = "".join(f"<run bold='{b}' fontcolor='{c}' fontname='{FONT}' fontsize='{s}'>{a(t)}</run>" for t, s, b, c in title)
-    r_ = f"<run bold='true' fontcolor='{INK}' fontname='{FONT}' fontsize='{fontsize}'>"
-    big = (f"<customized-label><formatted-text>{r_}&lt;</run>{r_}[{DS}].[Multiple Values]</run>{r_}&gt;</run></formatted-text></customized-label>"
-           if measures and fontsize > 12 else "")
     return f"""<worksheet name='{name}'><layout-options><title><formatted-text>{runs}</formatted-text></title></layout-options><table>
 <view><datasources><datasource caption='churn_dashboard' name='{DS}' /></datasources>
-<datasource-dependencies datasource='{DS}'>{deps}</datasource-dependencies>{flt}<aggregation value='true' /></view>
-<style>{style}<style-rule element='worksheet'><format attr='display-field-labels' scope='rows' value='false' /><format attr='display-field-labels' scope='cols' value='false' /></style-rule></style>
+<datasource-dependencies datasource='{DS}'>{deps}</datasource-dependencies>{flt}{sorts}<aggregation value='true' /></view>
+<style>{style}<style-rule element='worksheet'><format attr='display-field-labels' scope='rows' value='{str(row_labels).lower()}' /><format attr='display-field-labels' scope='cols' value='false' /></style-rule></style>
 <panes><pane selection-relaxation-option='selection-relaxation-allow'><view><breakdown value='auto' /></view>
-<mark class='{"Text" if measures else "Bar"}' />{f"<encodings>{enc}</encodings>" if enc else ""}{big}
+<mark class='{mark}' />{f"<encodings>{enc}</encodings>" if enc else ""}{label}
 <style><style-rule element='mark'><format attr='mark-labels-show' value='true' /><format attr='mark-labels-cull' value='true' />{fixed}</style-rule>
 <style-rule element='datalabel'><format attr='font-size' value='{fontsize}' /></style-rule></style></pane></panes>
 <rows>{rows}</rows><cols>{cols}</cols></table><simple-id uuid='{uid("ws", name)}' /></worksheet>"""
@@ -169,23 +216,44 @@ def head(title, sub):
     return [(title + "\n", 12, "true", INK), (sub, 9, "false", INK2)]
 
 
-def hide_axis(measure, scope):
-    return (f"<style-rule element='axis'><format attr='display' class='0' field='{full(measure)}' scope='{scope}' value='false' /></style-rule>"
-            "<style-rule element='gridline'><format attr='line-visibility' value='off' /></style-rule>"
+NO_LINES = ("<style-rule element='gridline'><format attr='line-visibility' value='off' /></style-rule>"
             "<style-rule element='table-div'><format attr='line-visibility' scope='rows' value='off' /><format attr='line-visibility' scope='cols' value='off' /></style-rule>")
 
 
-def rate(name, dim, vertical=False, sort=True):
-    m = "流失率"
-    r, c = (full(m), full(dim)) if vertical else (full(dim), full(m))
-    return worksheet(name, head(name, "流失率；橘色高於全體客戶，藍色低於全體客戶"), [dim, m, TONE[0]], r, c, color=TONE[0],
-                     sort=(dim, m, "rows") if sort else None, style=hide_axis(m, "rows" if vertical else "cols"))
+def hide_axis(field, scope):
+    return f"<style-rule element='axis'><format attr='display' class='0' field='{field}' scope='{scope}' value='false' /></style-rule>" + NO_LINES
 
 
-def amount(name, sub, dim, m, only=None, vertical=False, sort=True, color=None):
+def bars(name, title, dim, m, vertical=False, sort=True, color=None, only=(), quick=()):
     r, c = (full(m), full(dim)) if vertical else (full(dim), full(m))
-    return worksheet(name, head(name, sub), [dim, m, *([color] if color else [])], r, c, color=color, only=only, bar=None if color else ORANGE,
-                     sort=(dim, m, "rows") if sort else None, style=hide_axis(m, "rows" if vertical else "cols"))
+    return worksheet(name, title, [dim, m, *([color] if color else [])], r, c, color=color, only=only, quick=quick,
+                     bar=None if color else ORANGE, sort=(dim, m) if sort else None, style=hide_axis(full(m), "rows" if vertical else "cols"))
+
+
+def rate(name, dim, title=None, sub="流失率；橘色高於整體，藍色低於整體", **kw):
+    return bars(name, head(title or name, sub), dim, "流失率", color=TONE[0], **kw)
+
+
+def share(name, dim, sort=False):
+    """人數占比（灰）和流失月營收占比（橘）並排：橘色比灰色高，代表這群人造成的損失比人數多。"""
+    ms = ["客戶數占比", "流失月營收占比"]
+    names = f"[{DS}].[:Measure Names]"
+    title = [("客戶數和流失月營收\n", 12, "true", INK), ("占全部的比例：", 9, "false", INK2), ("客戶數", 9, "true", "#5f6875"),
+             ("、", 9, "false", INK2), ("流失月營收", 9, "true", "#b84a12")]
+    hide = f"<style-rule element='label'><format attr='display' field='{names}' value='false' /></style-rule>"
+    return worksheet(name, title, [dim, *ms, *(["流失月營收"] if sort else [])], f"[{DS}].[Multiple Values]", f"({full(dim)} / {names})", color=":Measure Names",
+                     measures=ms, sort=(dim, "流失月營收") if sort else None, fontsize=8,
+                     style=hide_axis(f"[{DS}].[Multiple Values]", "rows") + hide)
+
+
+def kpi(name, title, m, ref_label, ref, only=(), quick=()):
+    """指標卡：名稱、大數字，下面一行對照。高度放不下兩行時 Tableau 會整格顯示 ####，不會只截掉一行。"""
+    def run(t, size, color, bold="false"):
+        return f"<run bold='{bold}' fontcolor='{color}' fontname='{FONT}' fontsize='{size}'>{a(t)}</run>"
+    label = ("<customized-label><formatted-text>" + run(f"<{full(m)}>", 17, INK, "true") + run("\n" + ref_label + " ", 9, INK2)
+             + run(f"<{full(ref)}>", 9, INK) + "</formatted-text></customized-label>")
+    return worksheet(name, [(title, 10, "false", INK2)], [m, ref], "", "", only=only, quick=quick, mark="Text", text=(m, ref), label=label,
+                     style="<style-rule element='cell'><format attr='text-align' value='left' /></style-rule>" + NO_LINES)
 
 
 def actions(boards):
@@ -193,36 +261,57 @@ def actions(boards):
     out = ""
     for board, sheets in boards.items():
         for s in sheets:
-            if s in ("指標", "各合約機率最高的客戶"):
+            if s.startswith(("指標", "因子")) or s == LIST:
                 continue
             n = uuid.uuid5(NS, board + s).hex.upper()
+            link, fields = "", "<param name='special-fields' value='all' />"
+            if s == "月營收":
+                # 這張圖依狀態分色：只傳合約類型，否則點「留存」那段會讓整頁的流失率變成 0%
+                f = f"[{DS}].[合約類型]"
+                expr = f"tsl:{quote(board)}?{quote(f, safe='.')}~s0=<{f}~na>"
+                link = (f"<link caption='{board}：點{s}篩選' delimiter=',' escape='\\' expression='{a(expr)}' include-null='true' "
+                        "multi-select='true' url-escape='true' />")
+                fields = ""
             out += (f"<action caption='{board}：點{s}篩選' name='[Action_{n}]'><activation auto-clear='true' type='on-select' />"
-                    f"<source dashboard='{board}' type='sheet' worksheet='{s}' /><command command='tsc:tsl-filter'>"
-                    f"<param name='special-fields' value='all' /><param name='target' value='{board}' /></command></action>")
+                    f"<source dashboard='{board}' type='sheet' worksheet='{s}' />{link}<command command='tsc:tsl-filter'>"
+                    f"{fields}<param name='target' value='{board}' /></command></action>")
     return f"<actions>{out}</actions>"
 
 
-def text_table(name, title, dims, measures, only=None, sort=None, fontsize=9, style=""):
-    rows = "(" + " / ".join(full(d) for d in dims) + ")" if len(dims) > 1 else full(dims[0]) if dims else ""
-    return worksheet(name, title, [*dims, *measures], rows, f"[{DS}].[:Measure Names]", measures=measures, only=only, sort=sort, fontsize=fontsize, style=style)
+def text_table(name, title, dims, measures, style="", **kw):
+    rows = "(" + " / ".join(full(d) for d in dims) + ")" if len(dims) > 1 else full(dims[0])
+    return worksheet(name, title, [*dims, *measures], rows, f"[{DS}].[:Measure Names]", measures=measures, mark="Text", style=style, **kw)
+
+
+def factor_column(kind, title):
+    """風險因子表的一欄：6 個因子各是一個計算欄位，直的排。三欄並排成一張表，點其他圖時會一起篩選。"""
+    ms = [f"{n}｜{kind}" for n in FACTORS]
+    names = f"[{DS}].[:Measure Names]"
+    style = "" if kind == "客戶占比" else f"<style-rule element='label'><format attr='display' field='{names}' value='false' /></style-rule>"
+    return worksheet(f"因子 {kind}", [(title, 9, "true", INK2)], ms, names, "", measures=ms, mark="Text", style=style, fontsize=10)
 
 
 W, H = 1200, 800
+LIST = "各合約機率最高的客戶"
 
 
-def zone(i, x, y, w, h, name=None, text=None, bg="#ffffff", title=True, extra=""):
+def zone(i, x, y, w, h, name=None, text=None, bg="#ffffff", extra=""):
     pos = f"h='{round(h / H * 1e5)}' id='{i}' w='{round(w / W * 1e5)}' x='{round(x / W * 1e5)}' y='{round(y / H * 1e5)}'"
     style = (f"<zone-style><format attr='border-style' value='none' /><format attr='margin' value='0' />"
              f"<format attr='padding' value='8' /><format attr='background-color' value='{bg}' /></zone-style>")
     if text:
         runs = "".join(f"<run bold='{b}' fontcolor='{c}' fontname='{FONT}' fontsize='{s}'>{a(t)}</run>" for t, s, b, c in text)
         return f"<zone {pos} type-v2='text'><formatted-text>{runs}</formatted-text>{style}</zone>"
-    return f"<zone {pos} name='{name}'{'' if title else chr(32) + 'show-title=' + chr(39) + 'false' + chr(39)} {extra}>{style}</zone>"
+    return f"<zone {pos}  name='{name}' {extra}>{style}</zone>"
 
 
-def dashboard(name, sub, note, zones):
-    body = zone(3, 16, 8, 1168, 56, text=[(name + "　", 18, "true", INK), (sub, 10, "false", INK2)], bg="#f4f5f7")
-    body += "".join(zone(10 + i, *z[:4], name=z[4], title=len(z) < 6) for i, z in enumerate(zones))
+def dashboard(name, sub, note, zones, quick=(), texts=()):
+    left = 1168 - 168 * len(quick)
+    body = zone(3, 16, 8, left, 56, text=[(name + "　", 18, "true", INK), (sub, 10, "false", INK2)], bg="#f4f5f7")
+    body += "".join(zone(50 + i, 24 + left + 168 * i, 4, 160, 64, zones[0][4], extra=f"mode='checkdropdown' param='{full(c)}' type-v2='filter'")
+                    for i, (c, _) in enumerate(quick))
+    body += "".join(zone(10 + i, *z) for i, z in enumerate(zones))
+    body += "".join(zone(70 + i, *z[:4], text=z[4]) for i, z in enumerate(texts))
     body += zone(4, 16, 762, 1168, 32, text=[("資料來源：Kaggle Playground Series S6E3（合成資料）　金額單位：美元　｜　" + note, 8, "false", INK2)], bg="#f4f5f7")
     return (f"<dashboard name='{name}'><style><style-rule element='table'><format attr='background-color' value='#f4f5f7' /></style-rule></style>"
             f"<size maxheight='{H}' maxwidth='{W}' minheight='{H}' minwidth='{W}' sizing-mode='fixed' />"
@@ -236,37 +325,86 @@ def windows(sheets, boards, first=0):
              "<strip size='2147483647'><card type='title' /></strip></edge></cards>")
     out = "".join(f"<window class='worksheet' name='{n}'>{cards}<viewpoint><zoom type='entire-view' /></viewpoint><simple-id uuid='{uid('win', n)}' /></window>" for n in sheets)
     for i, (n, used) in enumerate(boards.items()):
-        vp = "".join(f"<viewpoint name='{s}'>{'' if s == '各合約機率最高的客戶' else '<zoom type=' + chr(39) + 'entire-view' + chr(39) + ' />'}</viewpoint>" for s in used)
+        vp = "".join(f"<viewpoint name='{s}'><zoom type='{'fit-width' if s == LIST else 'entire-view'}' /></viewpoint>" for s in used)
         out += (f"<window class='dashboard' {'maximized=' + chr(39) + 'true' + chr(39) if i == first else ''} name='{n}'><viewpoints>{vp}</viewpoints>"
                 f"<active id='-1' /><simple-id uuid='{uid('win', n)}' /></window>")
     return f"<windows source-height='30'>{out}</windows>"
 
 
+def row(n, y, h, names):
+    """n 個一樣寬的區塊排成一列。"""
+    w = (1168 - 16 * (n - 1)) / n
+    return [(round(16 + i * (w + 16)), y, round(w), h, s) for i, s in enumerate(names)]
+
+
+def pages():
+    """四頁的工作表和版面，內容對應 scripts/pbip_pages.py。"""
+    q1 = [("客群", 1), ("合約類型", 2), ("網路服務", 3)]
+    q4 = [("合約類型", 4), ("客群", 5)]
+    risky, high, active = [("客群", ["高風險客"])], [("風險因子數", ["5 個", "6 個"])], [("狀態", ["留存"])]
+    x2, half = 608, 576
+    overview = [
+        kpi("指標 客戶數", "客戶數", "客戶數", "流失人數", "流失人數", quick=q1),
+        kpi("指標 流失率", "流失率", "流失率", "模型預測", "預測流失機率", quick=q1),
+        kpi("指標 月營收", "月營收", "月營收", "平均月費", "平均月費", quick=q1),
+        kpi("指標 流失月營收", "流失月營收", "流失月營收", "占月營收", "流失月營收率", quick=q1),
+        rate("合約類型", "合約類型", quick=q1), rate("付款方式", "付款方式", quick=q1),
+        rate("使用月數", "使用月數分組", sort=False, quick=q1), rate("網路服務", "網路服務", quick=q1)]
+    segments = [
+        kpi("指標 高風險客占比", "高風險客占客戶數", "客戶數占比", "客戶數", "客戶數", only=risky),
+        kpi("指標 高風險客流失率", "高風險客流失率", "流失率", "模型預測", "預測流失機率", only=risky),
+        kpi("指標 高風險客損失", "高風險客占流失月營收", "流失月營收占比", "流失月營收", "流失月營收", only=risky),
+        share("客群的占比", "客群", sort=True),
+        bars("月營收", [("月營收\n", 12, "true", INK), ("依合約類型；", 9, "false", INK2), ("留存", 9, "true", "#5f6875"), ("、", 9, "false", INK2),
+                     ("已流失", 9, "true", "#b84a12")], "合約類型", "月營收", color="狀態"),
+        text_table("各客群", head("各客群的特徵和流失", "依流失月營收排序"), ["客群"],
+                   ["客戶數", "平均使用月數", "平均月費", "流失率", "整體流失率", "預測流失機率", "流失月營收", "流失月營收占比"], sort=("客群", "流失月營收"),
+                   style=f"<style-rule element='cell'><format attr='text-format' field='{full('流失月營收')}' value='{a(DOLLAR)}' /></style-rule>")]
+    factors = [
+        kpi("指標 多因子占比", "中 5 個以上的客戶", "客戶數占比", "客戶數", "客戶數", only=high),
+        kpi("指標 多因子流失率", "中 5 個以上的流失率", "流失率", "整體", "整體流失率", only=high),
+        kpi("指標 多因子損失", "中 5 個以上占流失月營收", "流失月營收占比", "流失月營收", "流失月營收", only=high),
+        rate("流失率依因子數", "風險因子數", "流失率", "依風險因子數；橘色高於整體，藍色低於整體", vertical=True, sort=False),
+        share("因子數的占比", "風險因子數"),
+        factor_column("客戶占比", "客戶占比"), factor_column("有", "有的流失率"), factor_column("沒有", "沒有的流失率")]
+    retention = [
+        kpi("指標 留存客戶", "還沒流失的客戶", "客戶數", "月營收", "月營收", only=active, quick=q4),
+        kpi("指標 高機率客戶", "預測機率 50% 以上的客戶", "高風險人數", "占留存客戶", "高風險人數率", only=active, quick=q4),
+        kpi("指標 風險加權", "風險加權月營收", "風險加權月營收", "占留存客戶月營收", "風險加權月營收率", only=active, quick=q4),
+        bars("風險加權依合約", head("風險加權月營收", "依合約類型"), "合約類型", "風險加權月營收", only=active, quick=q4),
+        bars("風險加權依客群", head("風險加權月營收", "依客群"), "客群", "風險加權月營收", only=active, quick=q4),
+        text_table(LIST, head(LIST, "還沒流失的客戶，每種合約取預測流失機率最高的 100 位；依風險加權月費排序"),
+                   ["客戶編號", "合約類型", "客群", "風險因子數"], ["使用月數", "月費", "預測流失機率", "風險加權月費"],
+                   only=[*active, ("挽留名單", ["是"])], quick=q4, sort=("客戶編號", "風險加權月費"), row_labels=True,
+                   style=f"<style-rule element='header'><format attr='width' field='{full('風險因子數')}' value='84' /></style-rule>")]
+
+    def names(sheets):
+        return [re.search(r"<worksheet name='([^']+)'", s).group(1) for s in sheets]
+    n1, n2, n3, n4 = map(names, (overview, segments, factors, retention))
+    how = [("這 6 個因子怎麼挑的、準不準\n", 12, "true", INK),
+           ("用一半客戶，挑出和流失關聯最強（Cramér's V 最大）的 6 個特徵。\n"
+            "拿另一半沒看過的客戶檢查：只看因子數排序，AUC 0.890；模型 0.917。\n"
+            "同樣找出 15.5 萬人，因子數抓到 71.6% 的流失者，模型抓到 75.5%。", 10, "false", INK2)]
+    title = [("6 個風險因子　", 12, "true", INK), ("有和沒有這個因子的客戶，流失率差多少", 9, "false", INK2)]
+    return [
+        ("流失總覽", "誰在流失、損失多少", "流失率是這批客戶的流失比例，資料沒有時間欄位，不能當成月流失率", overview,
+         row(4, 72, 124, n1[:4]) + row(2, 204, 270, n1[4:6]) + row(2, 482, 274, n1[6:]), q1, []),
+        ("客群分析", "依使用月數、月費、累計費用、加值服務數分成 4 群", "客群名稱是分群之後依流失率和月費取的，所以高風險客的流失率一定偏高", segments,
+         row(3, 72, 124, n2[:3]) + row(2, 204, 308, n2[3:5]) + [(16, 520, 1168, 236, n2[5])], [], []),
+        ("風險因子數", "每位客戶中了幾個高風險特徵，0 到 6 個", "因子和流失有關，不代表是原因；要確認挽留方案有沒有用，得做隨機分組實驗", factors,
+         row(3, 72, 124, n3[:3]) + [(16, 204, half, 270, n3[3]), (16, 482, half, 274, n3[4]),
+                                    (x2, 244, 300, 344, n3[5]), (x2 + 300, 244, 144, 344, n3[6]), (x2 + 444, 244, 132, 344, n3[7])], [],
+         [(x2, 204, half, 40, title), (x2, 596, half, 160, how)]),
+        ("挽留名單", "還沒流失的客戶，風險集中在哪裡、可以先聯絡誰", "風險加權月營收＝預測流失機率 × 月費，用來排順序，不是未來會損失的金額；客戶編號不是真人", retention,
+         row(3, 72, 124, n4[:3]) + [(16, 204, 380, 270, n4[3]), (16, 482, 380, 274, n4[4]), (412, 204, 772, 552, n4[5])], q4, []),
+    ]
+
+
 def workbook(first=0):
     with open(CSV, encoding="utf-8-sig") as f:
         cols = next(csv.reader(f))
-    active = ("狀態", "留存")
-    sheets = {
-        "指標": text_table("指標", head("指標", ""), [], ["客戶數", "流失人數", "流失率", "月營收", "流失月營收"], fontsize=20),
-        "合約類型": rate("合約類型", "合約類型"),
-        "付款方式": rate("付款方式", "付款方式"),
-        "使用月數": rate("使用月數", "使用月數分組", sort=False),
-        "網路服務": rate("網路服務", "網路服務"),
-        "各客群": text_table("各客群", head("各客群", "依流失月營收排序"), ["客群"],
-                          ["客戶數", "平均使用月數", "平均月費", "流失率", "預測流失機率", "流失月營收"], sort=("客群", "流失月營收", "rows"),
-                          style=f"<style-rule element='cell'><format attr='text-format' field='{full('流失月營收')}' value='{a(DOLLAR)}' /></style-rule>"),
-        "風險因子數": rate("風險因子數", "風險因子數", vertical=True, sort=False),
-        "流失月營收": amount("流失月營收", "依風險因子數；流失客戶的月費加總", "風險因子數", "流失月營收", vertical=True, sort=False),
-        "風險加權月營收": amount("風險加權月營收", "還沒流失的客戶；預測流失機率 × 月費", "合約類型", "預期流失月營收", only=active),
-        "各合約機率最高的客戶": text_table("各合約機率最高的客戶", head("各合約機率最高的客戶", "還沒流失的客戶，每種合約取 100 位，依預測流失機率排序"),
-                             ["合約類型", "客戶編號", "客群", "風險因子數"], ["平均月費", "預測流失機率"], only=("挽留名單", "是"),
-                             sort=("客戶編號", "預測流失機率", "rows")),
-    }
-    x2 = 608
-    b1 = [(16, 72, 1168, 104, "指標", 0), (16, 184, 576, 186, "合約類型"), (x2, 184, 576, 186, "付款方式"),
-          (16, 378, 576, 186, "使用月數"), (x2, 378, 576, 186, "網路服務"), (16, 572, 1168, 186, "各客群")]
-    b2 = [(16, 72, 576, 224, "風險因子數"), (16, 304, 576, 224, "流失月營收"), (16, 536, 576, 222, "風險加權月營收"), (x2, 72, 576, 686, "各合約機率最高的客戶")]
-    boards = {"流失總覽": [z[4] for z in b1], "風險與挽留": [z[4] for z in b2]}
+    ps = pages()
+    boards = {p[0]: [z[4] for z in p[4]] for p in ps}
     return f"""<?xml version='1.0' encoding='utf-8' ?>
 <workbook original-version='18.1' source-build='2026.3.0 (20263.26.1022.1645)' source-platform='win' version='18.1' xmlns:user='http://www.tableausoftware.com/xml/user'>
 <document-format-change-manifest><IntuitiveSorting /><IntuitiveSorting_SP2 /><ObjectModelEncapsulateLegacy /><ObjectModelExtractV2 /><ObjectModelTableType /><SchemaViewerObjectModel /><SheetIdentifierTracking /><SortTagCleanup /><WindowsPersistSimpleIdentifiers /></document-format-change-manifest>
@@ -274,9 +412,9 @@ def workbook(first=0):
 <style><style-rule element='all'><format attr='font-family' value='{FONT}' /></style-rule></style>
 <datasources>{datasource(cols)}</datasources>
 {actions(boards)}
-<worksheets>{"".join(sheets.values())}</worksheets>
-<dashboards>{dashboard("流失總覽", "誰在流失、損失多少", "流失率是這批客戶的流失比例，資料沒有時間欄位，不能當成月流失率", b1)}{dashboard("風險與挽留", "中了幾個風險因子、先聯絡誰", "風險因子和流失有關，不代表是原因；風險加權月營收用來排順序，不是未來會損失的金額", b2)}</dashboards>
-{windows(sheets, boards, first)}
+<worksheets>{"".join(s for p in ps for s in p[3])}</worksheets>
+<dashboards>{"".join(dashboard(n, sub, note, zones, quick, texts) for n, sub, note, _, zones, quick, texts in ps)}</dashboards>
+{windows([s for b in boards.values() for s in b], boards, first)}
 </workbook>
 """
 
@@ -298,8 +436,11 @@ def write_hyper():
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--page", type=int, default=1, choices=range(1, 5))
+    page = ap.parse_args().page
     write_hyper()
-    xml = workbook(first=1 if "--page2" in sys.argv else 0)   # --page2：打開時停在第 2 頁（預覽用）
+    xml = workbook(first=page - 1)
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         z.writestr("churn.twb", xml)
         z.write(HYPER, f"Data/{HYPER.name}")
