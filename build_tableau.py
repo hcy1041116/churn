@@ -30,7 +30,7 @@ ORANGE, BLUE, GRAY, INK, INK2 = "#e66c37", "#118dff", "#8a93a0", "#252423", "#60
 INT = {"客戶數", "流失人數", "流失率", "高風險人數", "使用月數", "平均使用月數", "區間排序", "等級排序"}
 REAL = {"月營收", "流失月營收", "預測流失機率", "預期流失月營收", "平均月費"}
 AVG = {"流失率", "預測流失機率", "平均使用月數", "平均月費"}
-MILLION = 'c"$"#,##0,,.0M;-"$"#,##0,,.0M'
+MILLION, MILLION1 = 'c"$"#,##0,,.00M;-"$"#,##0,,.00M', 'c"$"#,##0,,.0M;-"$"#,##0,,.0M'
 DOLLAR = 'c"$"#,##0;-"$"#,##0'
 FMT = {"流失率": "p0.0%", "預測流失機率": "p0.0%", "月營收": MILLION, "流失月營收": MILLION, "預期流失月營收": MILLION,
        "客戶數": "n#,##0;-#,##0", "流失人數": "n#,##0;-#,##0", "平均月費": 'c"$"#,##0.00;-"$"#,##0.00', "平均使用月數": "n#,##0.0;-#,##0.0",
@@ -48,6 +48,7 @@ FACTORS = {"使用 12 個月以內": "[使用月數分組] = '0-12 個月'", "�
 OVERALL = "MIN({FIXED : AVG([流失率])})"
 CALC = {
     "整體流失率": (OVERALL, "p0.0%"),
+    "預測流失率": ("AVG([預測流失機率])", "p0.0%"),
     "客戶數占比": ("SUM([客戶數]) / MIN({FIXED : SUM([客戶數])})", "p0.0%"),
     "流失月營收占比": ("SUM([流失月營收]) / MIN({FIXED : SUM([流失月營收])})", "p0.0%"),
     "流失月營收率": ("SUM([流失月營收]) / SUM([月營收])", "p0.0%"),
@@ -155,6 +156,17 @@ def datasource(cols):
 </datasource>"""
 
 
+# 滑鼠停在圖上時顯示的定義，和 Power BI 的「?」說明一樣
+RATE_INFO = "流失率＝流失人數 ÷ 客戶數。資料沒有時間欄位，所以是這批客戶的流失比例，不是月流失率。"
+TONE_INFO = RATE_INFO + "橘色高於所選範圍的整體流失率，藍色低於整體。"
+LOST_INFO = "流失月營收＝流失客戶的月費加總。"
+PRED_INFO = "預測流失率是 5 折交叉驗證的 out-of-fold 機率平均。"
+SEG_INFO = "客群由 KMeans 分出來，再依流失率和月費取名。" + PRED_INFO
+FACTOR_INFO = "用一半客戶挑出和流失關聯最強（Cramér's V 最大）的 6 個特徵，再用另一半客戶檢查：只看風險因子數排序的 AUC 是 0.890，模型是 0.917。"
+WEIGHT_INFO = "風險加權月營收＝每位客戶的預測流失機率 × 月費，加總。用來比較哪裡的風險集中、排優先順序；資料沒有預測期間，不能當成未來會損失的金額。"
+LIST_INFO = "全體機率最高的客戶幾乎都是月租、光纖、電子支票、剛加入的人，所以分合約取，才看得到長約裡也有人可能離開。"
+
+
 def member_filter(c, values):
     members = "".join(f"<groupfilter function='member' level='{inst(c)}' member='&quot;{v}&quot;' />" for v in values)
     return (f"<filter class='categorical' column='{full(c)}'><groupfilter function='union' user:ui-domain='database' "
@@ -177,9 +189,10 @@ def with_sources(fields):
 
 
 def worksheet(name, title, used, rows, cols, color=None, sort=None, only=(), quick=(), measures=None, mark="Bar", text=(), label="",
-              style="", fontsize=9, bar=None, row_labels=False):
+              style="", fontsize=9, bar=None, row_labels=False, hover=(), info=""):
     """used：用到的欄位。measures：並列的度量（Measure Names）。only：[(欄位, [值])] 固定篩選。quick：[(欄位, 群組編號)] 下拉篩選器。
-    sort：(維度, 度量)，由大到小。text：放在文字標記上的度量，label 是它的排版。"""
+    sort：(維度, 度量)，由大到小。text：放在文字標記上的度量，label 是它的排版。
+    hover：滑鼠提示列出的欄位，info 是提示最下面的定義。"""
     fields = list(dict.fromkeys([*used, *(c for c, _ in only), *(c for c, _ in quick)]))
     deps = "".join(column_xml(c) for c in with_sources(fields)) + "".join(instance_xml(c) for c in fields)
     flt = sorts = ""
@@ -199,6 +212,13 @@ def worksheet(name, title, used, rows, cols, color=None, sort=None, only=(), qui
     enc = f"<color column='{names if color == ':Measure Names' else full(color)}' />" if color else ""
     enc += f"<text column='[{DS}].[Multiple Values]' />" if measures and mark == "Text" else ""
     enc += "".join(f"<text column='{full(m)}' />" for m in text)
+    enc += "".join(f"<tooltip column='{full(m)}' />" for m in hover if full(m) not in rows + cols and m != color)   # 已經在圖上的欄位不能再放，否則整張圖空白
+    if hover or info:
+        def tip(t, color, bold="false"):
+            return f"<run bold='{bold}' fontcolor='{color}' fontname='{FONT}' fontsize='9'>{a(t)}</run>"
+        label = ("<customized-tooltip show-buttons='false'><formatted-text>"
+                 + "".join(tip(("\n" if i else "") + f"{CAPTION.get(m, m)}　", INK2) + tip(f"<{full(m)}>", INK, "true") for i, m in enumerate(hover))
+                 + tip(("\n" if hover and info else "") + info, INK2) + "</formatted-text></customized-tooltip>") + label
     fixed = f"<format attr='mark-color' value='{bar}' />" if bar else ""
     runs = "".join(f"<run bold='{b}' fontcolor='{c}' fontname='{FONT}' fontsize='{s}'>{a(t)}</run>" for t, s, b, c in title)
     return f"""<worksheet name='{name}'><layout-options><title><formatted-text>{runs}</formatted-text></title></layout-options><table>
@@ -224,14 +244,14 @@ def hide_axis(field, scope):
     return f"<style-rule element='axis'><format attr='display' class='0' field='{field}' scope='{scope}' value='false' /></style-rule>" + NO_LINES
 
 
-def bars(name, title, dim, m, vertical=False, sort=True, color=None, only=(), quick=()):
+def bars(name, title, dim, m, vertical=False, sort=True, color=None, style="", hover=(), **kw):
     r, c = (full(m), full(dim)) if vertical else (full(dim), full(m))
-    return worksheet(name, title, [dim, m, *([color] if color else [])], r, c, color=color, only=only, quick=quick,
-                     bar=None if color else ORANGE, sort=(dim, m) if sort else None, style=hide_axis(full(m), "rows" if vertical else "cols"))
+    return worksheet(name, title, [dim, m, *([color] if color else []), *hover], r, c, color=color, hover=[dim, *([color] if color == "狀態" else []), m, *hover], **kw,
+                     bar=None if color else ORANGE, sort=(dim, m) if sort else None, style=hide_axis(full(m), "rows" if vertical else "cols") + style)
 
 
 def rate(name, dim, title=None, sub="流失率；橘色高於整體，藍色低於整體", **kw):
-    return bars(name, head(title or name, sub), dim, "流失率", color=TONE[0], **kw)
+    return bars(name, head(title or name, sub), dim, "流失率", color=TONE[0], hover=["客戶數", "流失月營收"], info=TONE_INFO, **kw)
 
 
 def share(name, dim, sort=False):
@@ -242,17 +262,17 @@ def share(name, dim, sort=False):
              ("、", 9, "false", INK2), ("流失月營收", 9, "true", "#b84a12")]
     hide = f"<style-rule element='label'><format attr='display' field='{names}' value='false' /></style-rule>"
     return worksheet(name, title, [dim, *ms, *(["流失月營收"] if sort else [])], f"[{DS}].[Multiple Values]", f"({full(dim)} / {names})", color=":Measure Names",
-                     measures=ms, sort=(dim, "流失月營收") if sort else None, fontsize=8,
+                     measures=ms, sort=(dim, "流失月營收") if sort else None, fontsize=8, info=LOST_INFO,
                      style=hide_axis(f"[{DS}].[Multiple Values]", "rows") + hide)
 
 
-def kpi(name, title, m, ref_label, ref, only=(), quick=()):
+def kpi(name, title, m, ref_label, ref, info=RATE_INFO, **kw):
     """指標卡：名稱、大數字，下面一行對照。高度放不下兩行時 Tableau 會整格顯示 ####，不會只截掉一行。"""
     def run(t, size, color, bold="false"):
         return f"<run bold='{bold}' fontcolor='{color}' fontname='{FONT}' fontsize='{size}'>{a(t)}</run>"
     label = ("<customized-label><formatted-text>" + run(f"<{full(m)}>", 17, INK, "true") + run("\n" + ref_label + " ", 9, INK2)
              + run(f"<{full(ref)}>", 9, INK) + "</formatted-text></customized-label>")
-    return worksheet(name, [(title, 10, "false", INK2)], [m, ref], "", "", only=only, quick=quick, mark="Text", text=(m, ref), label=label,
+    return worksheet(name, [(title, 10, "false", INK2)], [m, ref], "", "", info=info, **kw, mark="Text", text=(m, ref), label=label,
                      style="<style-rule element='cell'><format attr='text-align' value='left' /></style-rule>" + NO_LINES)
 
 
@@ -261,7 +281,7 @@ def actions(boards):
     out = ""
     for board, sheets in boards.items():
         for s in sheets:
-            if s.startswith(("指標", "因子")) or s == LIST:
+            if s.startswith(("指標 ", "因子 ")) or s in (LIST, "各客群"):   # 「因子數的占比」是長條圖，要能點
                 continue
             n = uuid.uuid5(NS, board + s).hex.upper()
             link, fields = "", "<param name='special-fields' value='all' />"
@@ -288,7 +308,7 @@ def factor_column(kind, title):
     ms = [f"{n}｜{kind}" for n in FACTORS]
     names = f"[{DS}].[:Measure Names]"
     style = "" if kind == "客戶占比" else f"<style-rule element='label'><format attr='display' field='{names}' value='false' /></style-rule>"
-    return worksheet(f"因子 {kind}", [(title, 9, "true", INK2)], ms, names, "", measures=ms, mark="Text", style=style, fontsize=10)
+    return worksheet(f"因子 {kind}", [(title, 9, "true", INK2)], ms, names, "", measures=ms, mark="Text", style=style, fontsize=10, info=FACTOR_INFO)
 
 
 W, H = 1200, 800
@@ -312,7 +332,7 @@ def dashboard(name, sub, note, zones, quick=(), texts=()):
                     for i, (c, _) in enumerate(quick))
     body += "".join(zone(10 + i, *z) for i, z in enumerate(zones))
     body += "".join(zone(70 + i, *z[:4], text=z[4]) for i, z in enumerate(texts))
-    body += zone(4, 16, 762, 1168, 32, text=[("資料來源：Kaggle Playground Series S6E3（合成資料）　金額單位：美元　｜　" + note, 8, "false", INK2)], bg="#f4f5f7")
+    body += zone(4, 16, 762, 1168, 32, text=[("資料來源：Kaggle Playground Series S6E3（合成資料）　金額單位：美元　｜　滑鼠停在圖上可看定義　｜　" + note, 8, "false", INK2)], bg="#f4f5f7")
     return (f"<dashboard name='{name}'><style><style-rule element='table'><format attr='background-color' value='#f4f5f7' /></style-rule></style>"
             f"<size maxheight='{H}' maxwidth='{W}' minheight='{H}' minwidth='{W}' sizing-mode='fixed' />"
             f"<zones><zone h='100000' id='2' type-v2='layout-basic' w='100000' x='0' y='0'>{body}</zone></zones>"
@@ -345,37 +365,38 @@ def pages():
     x2, half = 608, 576
     overview = [
         kpi("指標 客戶數", "客戶數", "客戶數", "流失人數", "流失人數", quick=q1),
-        kpi("指標 流失率", "流失率", "流失率", "模型預測", "預測流失機率", quick=q1),
+        kpi("指標 流失率", "流失率", "流失率", "模型預測", "預測流失率", info=RATE_INFO + PRED_INFO, quick=q1),
         kpi("指標 月營收", "月營收", "月營收", "平均月費", "平均月費", quick=q1),
-        kpi("指標 流失月營收", "流失月營收", "流失月營收", "占月營收", "流失月營收率", quick=q1),
+        kpi("指標 流失月營收", "流失月營收", "流失月營收", "占月營收", "流失月營收率", info=LOST_INFO, quick=q1),
         rate("合約類型", "合約類型", quick=q1), rate("付款方式", "付款方式", quick=q1),
         rate("使用月數", "使用月數分組", sort=False, quick=q1), rate("網路服務", "網路服務", quick=q1)]
     segments = [
         kpi("指標 高風險客占比", "高風險客占客戶數", "客戶數占比", "客戶數", "客戶數", only=risky),
-        kpi("指標 高風險客流失率", "高風險客流失率", "流失率", "模型預測", "預測流失機率", only=risky),
-        kpi("指標 高風險客損失", "高風險客占流失月營收", "流失月營收占比", "流失月營收", "流失月營收", only=risky),
+        kpi("指標 高風險客流失率", "高風險客流失率", "流失率", "模型預測", "預測流失率", info=RATE_INFO + PRED_INFO, only=risky),
+        kpi("指標 高風險客損失", "高風險客占流失月營收", "流失月營收占比", "流失月營收", "流失月營收", info=LOST_INFO, only=risky),
         share("客群的占比", "客群", sort=True),
         bars("月營收", [("月營收\n", 12, "true", INK), ("依合約類型；", 9, "false", INK2), ("留存", 9, "true", "#5f6875"), ("、", 9, "false", INK2),
-                     ("已流失", 9, "true", "#b84a12")], "合約類型", "月營收", color="狀態"),
-        text_table("各客群", head("各客群的特徵和流失", "依流失月營收排序"), ["客群"],
-                   ["客戶數", "平均使用月數", "平均月費", "流失率", "整體流失率", "預測流失機率", "流失月營收", "流失月營收占比"], sort=("客群", "流失月營收"),
+                     ("已流失", 9, "true", "#b84a12")], "合約類型", "月營收", color="狀態", info="流失的部分＝流失客戶的月費加總。",
+             style=f"<style-rule element='cell'><format attr='text-format' field='{full('月營收')}' value='{a(MILLION1)}' /></style-rule>"),
+        text_table("各客群", head("各客群的特徵和流失", "依流失月營收排序；流失率和右邊的整體流失率比，看高低"), ["客群"],
+                   ["客戶數", "平均使用月數", "平均月費", "流失率", "整體流失率", "預測流失率", "流失月營收", "流失月營收占比"], info=SEG_INFO, sort=("客群", "流失月營收"),
                    style=f"<style-rule element='cell'><format attr='text-format' field='{full('流失月營收')}' value='{a(DOLLAR)}' /></style-rule>")]
     factors = [
         kpi("指標 多因子占比", "中 5 個以上的客戶", "客戶數占比", "客戶數", "客戶數", only=high),
         kpi("指標 多因子流失率", "中 5 個以上的流失率", "流失率", "整體", "整體流失率", only=high),
-        kpi("指標 多因子損失", "中 5 個以上占流失月營收", "流失月營收占比", "流失月營收", "流失月營收", only=high),
+        kpi("指標 多因子損失", "中 5 個以上占流失月營收", "流失月營收占比", "流失月營收", "流失月營收", info=LOST_INFO, only=high),
         rate("流失率依因子數", "風險因子數", "流失率", "依風險因子數；橘色高於整體，藍色低於整體", vertical=True, sort=False),
         share("因子數的占比", "風險因子數"),
-        factor_column("客戶占比", "客戶占比"), factor_column("有", "有的流失率"), factor_column("沒有", "沒有的流失率")]
+        factor_column("客戶占比", "風險因子" + "　" * 9 + "客戶占比"), factor_column("有", "有的流失率"), factor_column("沒有", "沒有的流失率")]
     retention = [
-        kpi("指標 留存客戶", "還沒流失的客戶", "客戶數", "月營收", "月營收", only=active, quick=q4),
-        kpi("指標 高機率客戶", "預測機率 50% 以上的客戶", "高風險人數", "占留存客戶", "高風險人數率", only=active, quick=q4),
-        kpi("指標 風險加權", "風險加權月營收", "風險加權月營收", "占留存客戶月營收", "風險加權月營收率", only=active, quick=q4),
-        bars("風險加權依合約", head("風險加權月營收", "依合約類型"), "合約類型", "風險加權月營收", only=active, quick=q4),
-        bars("風險加權依客群", head("風險加權月營收", "依客群"), "客群", "風險加權月營收", only=active, quick=q4),
+        kpi("指標 留存客戶", "還沒流失的客戶", "客戶數", "月營收", "月營收", info="月營收＝每位客戶的月費加總。", only=active, quick=q4),
+        kpi("指標 高機率客戶", "預測機率 50% 以上的客戶", "高風險人數", "占留存客戶", "高風險人數率", info="依預測流失機率（5 折交叉驗證的 out-of-fold 機率）計算。", only=active, quick=q4),
+        kpi("指標 風險加權", "風險加權月營收", "風險加權月營收", "占留存客戶月營收", "風險加權月營收率", info=WEIGHT_INFO, only=active, quick=q4),
+        bars("風險加權依合約", head("風險加權月營收", "依合約類型"), "合約類型", "風險加權月營收", info=WEIGHT_INFO, only=active, quick=q4),
+        bars("風險加權依客群", head("風險加權月營收", "依客群"), "客群", "風險加權月營收", info=WEIGHT_INFO, only=active, quick=q4),
         text_table(LIST, head(LIST, "還沒流失的客戶，每種合約取預測流失機率最高的 100 位；依風險加權月費排序"),
                    ["客戶編號", "合約類型", "客群", "風險因子數"], ["使用月數", "月費", "預測流失機率", "風險加權月費"],
-                   only=[*active, ("挽留名單", ["是"])], quick=q4, sort=("客戶編號", "風險加權月費"), row_labels=True,
+                   only=[*active, ("挽留名單", ["是"])], quick=q4, sort=("客戶編號", "風險加權月費"), row_labels=True, info=LIST_INFO,
                    style=f"<style-rule element='header'><format attr='width' field='{full('風險因子數')}' value='84' /></style-rule>")]
 
     def names(sheets):
@@ -395,7 +416,7 @@ def pages():
          row(3, 72, 124, n3[:3]) + [(16, 204, half, 270, n3[3]), (16, 482, half, 274, n3[4]),
                                     (x2, 244, 300, 344, n3[5]), (x2 + 300, 244, 144, 344, n3[6]), (x2 + 444, 244, 132, 344, n3[7])], [],
          [(x2, 204, half, 40, title), (x2, 596, half, 160, how)]),
-        ("挽留名單", "還沒流失的客戶，風險集中在哪裡、可以先聯絡誰", "風險加權月營收＝預測流失機率 × 月費，用來排順序，不是未來會損失的金額；客戶編號不是真人", retention,
+        ("挽留名單", "還沒流失的客戶，風險集中在哪裡、可以先聯絡誰", "風險加權月營收用來排順序，不是未來會損失的金額；客戶編號不是真人", retention,
          row(3, 72, 124, n4[:3]) + [(16, 204, 380, 270, n4[3]), (16, 482, 380, 274, n4[4]), (412, 204, 772, 552, n4[5])], q4, []),
     ]
 

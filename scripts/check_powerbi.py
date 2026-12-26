@@ -18,9 +18,6 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-# Windows 的 PowerShell 要用 Windows 路徑讀這個 repo 裡的 pbi_dax.ps1（\\wsl.localhost\...）
-SCRIPT = subprocess.run(["wslpath", "-w", str(ROOT / "scripts" / "pbi_dax.ps1")], capture_output=True,
-                        text=True).stdout.strip()
 ADOMD = "https://www.nuget.org/api/v2/package/Microsoft.AnalysisServices.AdomdClient.retail.amd64"
 
 
@@ -41,12 +38,14 @@ def ensure_adomd(work: Path):
 
 def run(mode: str, text: str) -> str:
     """tmsl：執行指令（重新整理）；dax：查詢，回傳 TSV。查詢文字寫到暫存檔再交給 PowerShell。"""
+    # Windows 的 PowerShell 要用 Windows 路徑讀這個 repo 裡的 pbi_dax.ps1（\\wsl.localhost\...）
+    script = subprocess.run(["wslpath", "-w", str(ROOT / "scripts" / "pbi_dax.ps1")], capture_output=True, text=True).stdout.strip()
     wt, work = win_temp()
     ensure_adomd(work)
     name = f"query_{uuid.uuid4().hex[:8]}.txt"
     (work / name).write_text(text, encoding="utf-8")
     try:
-        r = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", SCRIPT, mode,
+        r = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, mode,
                             wt + "\\awpbi\\" + name], capture_output=True)
     finally:
         (work / name).unlink(missing_ok=True)

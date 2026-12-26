@@ -89,10 +89,10 @@ churn_features.py：訓練、匯出與 App 共用的特徵工程與編碼模組
 | `app.py` | Streamlit App：模型展示與挽留方案試算，調整客戶資料即可看到流失機率、所屬客群與挽留建議如何變化 |
 | `export_for_tableau.py` | 輸出 Power BI 與 Tableau 所需的客戶明細、特徵重要度與資料品質表 |
 | `build_tableau.py` | 產生 Tableau 工作簿 `tableau/churn.twbx` |
-| `scripts/check_tableau.py` | 取出工作簿內的公式與篩選條件，在其打包的資料上計算，並與原始資料的計算結果比對，共 1,336 個數字；不需開啟 Tableau |
+| `scripts/check_tableau.py` | 取出工作簿內的公式與篩選條件，在其打包的資料上計算，並與原始資料的計算結果比對，共 1,399 個數字與長條顏色；另檢查點選連動、下拉篩選器與類別名稱的設定。不需開啟 Tableau，因此標題文字與版面仍須目視確認 |
 | `validate_risk_factors.py` | 風險因子數的挑選與驗證 |
 | `powerbi/` | Power BI 專案檔 `ChurnReport.pbip`，由 `scripts/build_pbip.py` 產生 |
-| `scripts/check_powerbi.py` | 以 Power BI 的 DAX 量值與原始資料的計算結果比對，共 140 項；需於 Windows 開啟報表後執行 |
+| `scripts/check_powerbi.py` | 以 Power BI 的 DAX 量值與原始資料的計算結果比對，共 140 項；需於 WSL 執行，並先在 Windows 以 Microsoft Store 版 Power BI Desktop 開啟報表 |
 | `tests/` | 測試：單筆與批次預測一致性、未知類別處理、Tableau 匯出邏輯 |
 | `model_lgbm.joblib` / `kmeans.joblib` / `seg_scaler.joblib` | 模型檔：LightGBM、KMeans 與標準化器 |
 | `meta.json` / `category_levels.json` | 模型設定：特徵順序、客群標籤、評估指標、類別欄位的可選值 |
@@ -114,7 +114,10 @@ churn_features.py：訓練、匯出與 App 共用的特徵工程與編碼模組
 
 ### Tableau 儀表板
 
-共四頁，指標、圖表與篩選器與 Power BI 報表相同。點選任一長條，同頁其他圖表會一起篩選。
+共四頁，指標、圖表、篩選器與定義說明和 Power BI 報表相同；客群明細表以「整體流失率」欄位取代 Power BI 的字色標示。
+
+- 點選任一長條，同頁其他圖表會一起篩選；滑鼠停在圖上可看指標定義，對應 Power BI 的「?」說明。
+- 流失率的比較基準「整體」會隨下拉篩選器重新計算，點選長條時則維持不變。
 
 | 流失總覽 | 客群分析 |
 |---|---|
